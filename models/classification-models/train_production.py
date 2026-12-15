@@ -326,7 +326,7 @@ def save(out, trainer, tokenizer, preds, test_metrics, split, config, task, mode
             "split_sizes": {k: len(v) for k, v in split.items()},
             "test_metrics": headline, "test_per_label": test_metrics["per_label"],
             "paper_test_metrics": PAPER[task],
-            "source": "code-satp/models/classification-models/train_production.py"}
+            "source": "satp-classification/models/classification-models/train_production.py"}
     (out / "inference_config.json").write_text(json.dumps(info, indent=2))
 
     print(f"\n=== {task}, {trainer.args.num_train_epochs} epochs: validation {info['validation']}")
