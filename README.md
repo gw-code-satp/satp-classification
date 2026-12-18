@@ -35,9 +35,20 @@ New runs use scripts on Pegasus's x86_64 GPU nodes (partition `gpu`: V100 and A1
 
 1. Clone the repository to `~/satp-classification` and make a `logs/` folder in it.
 2. Build the environment on a login node: `bash pegasus/setup_env.sh` (a Python 3.12 virtual environment in `~/envs/satp-classification`). PyTorch comes from its CUDA 12.6 index, because newer default builds no longer run on the V100s.
-3. Download models on the login node before submitting jobs (`HF_HOME` defaults to `~/.cache/huggingface`).
+3. Models download on first use; compute nodes can reach Hugging Face (`HF_HOME` defaults to `~/.cache/huggingface`).
 4. Submit jobs from the repository root, for example `TASK=target-type sbatch pegasus/train_production.sbatch`. Pegasus requires a GPU type: the scripts ask for a V100; add `--gres=gpu:a100:1` for an A100.
 5. For API runs, put keys in a `.env` file at the repository root (gitignored).
+
+## Reruns for the revision
+
+The code for the revision's runs is in `models/classification-models/experiments/`; run it from `models/classification-models/` with `python -m experiments.<script>`.
+
+- `common.py`: the tasks, the eight models (each pinned to an exact version on Hugging Face), the training settings and one training function. Batches are padded to their longest summary, the best epoch is chosen on validation, and training stops after two epochs without improvement. No checkpoints are written.
+- `splits.py`: rebuilds the paper's train, validation and test splits and stores them as row numbers in `data/splits/` (issue #1). Every run reads these files, so no result depends on a random split again.
+- `learning_curve.py`: one learning-curve run (task, model, training size, seed), or one point with all five seeds (issue #4). `--list` shows the 144 points; `--smoke` checks the code on a laptop.
+- `collect.py`: gathers finished runs into one table.
+
+On Pegasus, `sbatch pegasus/learning_curve.sbatch` submits all 144 points as an array; finished runs are skipped, so resubmitting completes a partial run.
 
 Notebook outputs should be stripped before committing: `pip install nbstripout` and `nbstripout --install` once in each clone.
 

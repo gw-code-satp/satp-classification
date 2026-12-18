@@ -46,6 +46,20 @@ def create_fixed_splits(
         - All DataFrames returned preserve the original index from df_full.
         - Iterative stratification ensures that rare labels are proportionally distributed across splits.
     """
+    # IterativeStratification (scikit-multilearn 0.2.0) ignores its random_state argument and draws from
+    # NumPy's global generator, so the split used to depend on whatever ran before it. Seed that generator
+    # here and restore it afterwards. With the default random_state=42 this reproduces the paper's
+    # action-type split (issue #1; the paper's target-type split cannot be reproduced and is stored in
+    # data/splits/ instead).
+    rng_state = np.random.get_state()
+    np.random.seed(random_state)
+    try:
+        return _create_fixed_splits(df_full, stratify_cols, test_size, val_size, random_state)
+    finally:
+        np.random.set_state(rng_state)
+
+
+def _create_fixed_splits(df_full, stratify_cols, test_size, val_size, random_state):
     # Restrict to only the text and specified label columns to avoid extra metadata columns
     keep_cols = ["incident_summary"] + stratify_cols
     df_full = df_full[keep_cols].copy()
