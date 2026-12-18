@@ -17,3 +17,4 @@ openai>=1.0.0                  # LLM baselines and LLM-written examples
 anthropic>=0.40
 python-dotenv>=1.0.0
 nbstripout
+nvidia-ml-py           # reads the GPU's energy counter for the speed and energy records

@@ -317,19 +317,58 @@ def train_and_predict(task, model_id, train_df, val_df, predict_dfs, seed, work_
                       data_collator=DataCollatorWithPadding(tokenizer), compute_metrics=metrics,
                       callbacks=[keeper])
     trainer.remove_callback(PrinterCallback)   # KeepBest prints one line per epoch instead
-    start = time.time()
+    meter = GpuMeter()
+    if torch.cuda.is_available():
+        torch.cuda.reset_peak_memory_stats()
+    start, energy = time.time(), meter.joules()
     trainer.train()
     train_minutes = (time.time() - start) / 60
+    train_kwh = meter.kwh_since(energy)
     model.load_state_dict(keeper.weights)
 
-    probs = {}
+    probs, speed = {}, {}
     for name, df in {"validation": val_df, **predict_dfs}.items():
-        probs[name] = probabilities(trainer.predict(dataset(df)).predictions, task)
+        data = dataset(df)   # tokenized before timing, so speed covers the model only
+        start, energy = time.time(), meter.joules()
+        out = trainer.predict(data)
+        seconds = time.time() - start
+        probs[name] = probabilities(out.predictions, task)
+        speed[name] = {"incidents": len(df), "seconds": round(seconds, 2),
+                       "incidents_per_second": round(len(df) / seconds, 1), "gpu_kwh": meter.kwh_since(energy)}
 
     record = {"settings": s, "best_epoch": keeper.best_epoch, "epochs_run": len(keeper.history),
               "validation_history": keeper.history, "train_minutes": round(train_minutes, 2),
+              "train_gpu_kwh": train_kwh, "prediction": speed,
+              "peak_gpu_memory_gb": round(torch.cuda.max_memory_allocated() / 1e9, 2)
+              if torch.cuda.is_available() else None,
               "loaded_version": getattr(model.config, "_commit_hash", None)}
     return probs, record, trainer, tokenizer
+
+
+class GpuMeter:
+    """The GPU's own cumulative energy counter (NVIDIA's management library, NVML), read before and after a step.
+    Counts the whole card, which a job has to itself on Pegasus. Returns None if the library or the counter is
+    unavailable (no GPU, or nvidia-ml-py not installed), so a run never fails for want of a reading."""
+
+    def __init__(self):
+        self.handle = None
+        try:
+            import pynvml
+            pynvml.nvmlInit()
+            uuid = str(torch.cuda.get_device_properties(0).uuid)   # the job's GPU, not the node's first one
+            self.handle = pynvml.nvmlDeviceGetHandleByUUID(uuid if uuid.startswith("GPU-") else f"GPU-{uuid}")
+            self.read = lambda: pynvml.nvmlDeviceGetTotalEnergyConsumption(self.handle) / 1000   # mJ -> J
+            self.read()
+        except Exception:
+            self.handle = None
+
+    def joules(self):
+        return self.read() if self.handle else None
+
+    def kwh_since(self, start):
+        if start is None or not self.handle:
+            return None
+        return round((self.read() - start) / 3.6e6, 5)
 
 
 def free_gpu():

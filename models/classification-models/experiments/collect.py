@@ -23,6 +23,11 @@ def rows(results):
         row = {k: r[k] for k in ("task", "model", "size", "fraction", "seed", "n_train", "best_epoch", "epochs_run",
                                  "train_minutes")}
         row["gpu"] = r["environment"]["gpu"]
+        row["train_gpu_kwh"] = r.get("train_gpu_kwh")
+        row["peak_gpu_memory_gb"] = r.get("peak_gpu_memory_gb")
+        test_speed = r.get("prediction", {}).get("test", {})
+        row["test_incidents_per_second"] = test_speed.get("incidents_per_second")
+        row["test_gpu_kwh"] = test_speed.get("gpu_kwh")
         row["code_commit"] = r["environment"]["code_commit"]
         s = r["test_scores"]
         row.update({k: v for k, v in s.items() if k != "per_label"})
