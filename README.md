@@ -2,7 +2,7 @@
 
 Code, results and paper for "The Limits and Promise of Automated Event Coding: Evidence from the South Asia Terrorism Portal" (Teitelbaum, Shaik and Sharma). The working paper is on SSRN: <https://dx.doi.org/10.2139/ssrn.6163986>. It compares fine-tuned encoders and prompted LLMs at coding the perpetrator, action type and target type of incidents in India's Maoist insurgency.
 
-An expanded version of the paper is developed in a separate repository, `rare-category-coding`.
+A revised version is in progress (December 2026): learning curves with several seeds and current encoders, rare categories evaluated by cross-validation, LLM baselines with prompts written from the codebook, and how to direct coders' time after training. The plan is in this repository's issues.
 
 ## Origin
 
@@ -22,9 +22,22 @@ This repository was split from [code-satp](https://github.com/gw-code-satp/code-
 papers/classification/          Quarto manuscript, figures and results
 models/classification-models/   encoder notebooks, prompted decoders (decoder-only/), imbalance handling, lexical complexity
 data/                           frozen SATP labels and summaries (see SOURCE.md)
+pegasus/                        environment and Slurm job scripts for GW's Pegasus cluster
 ```
 
 The encoder notebooks (`actiontype.ipynb`, `perpetrator.ipynb`, `targettype.ipynb`) are the Colab notebooks behind the paper's results and are kept as they were. They still clone `code-satp` and read its data, which matches the files in `data/`.
+
+## Running on Pegasus (GW HPC)
+
+New runs use scripts on Pegasus's x86_64 GPU nodes (partition `gpu`: V100 and A100). The encoders here are small, so any of these GPUs will do.
+
+1. Clone the repository to `~/satp-classification` and make a `logs/` folder in it.
+2. Build the environment on a login node: `bash pegasus/setup_env.sh` (a Python 3.12 virtual environment in `~/envs/satp-classification`). PyTorch comes from its CUDA 12.6 index, because newer default builds no longer run on the V100s.
+3. Download models on the login node before submitting jobs (`HF_HOME` defaults to `~/.cache/huggingface`).
+4. Submit jobs from the repository root, for example `TASK=target-type sbatch pegasus/train_production.sbatch`. Pegasus requires a GPU type: the scripts ask for a V100; add `--gres=gpu:a100:1` for an A100.
+5. For API runs, put keys in a `.env` file at the repository root (gitignored).
+
+Notebook outputs should be stripped before committing: `pip install nbstripout` and `nbstripout --install` once in each clone.
 
 ## License
 

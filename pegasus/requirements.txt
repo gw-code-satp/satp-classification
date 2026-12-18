@@ -1,0 +1,19 @@
+# Python packages for the encoder runs on Pegasus (x86_64 GPU nodes: V100, A100).
+# torch is installed first by pegasus/setup_env.sh, from PyTorch's CUDA 12.6 index: newer default
+# builds (CUDA 13) drop the V100 (sm_70), which is most of Pegasus's GPUs.
+transformers>=4.48,<5      # 4.48 for ModernBERT and ConfliBERT-2; <5 as in the December retrain
+accelerate>=0.30
+datasets>=2.19
+sentencepiece>=0.1.99
+scikit-learn>=1.4
+scikit-multilearn==0.2.0
+pandas>=2.0
+numpy>=1.26
+matplotlib>=3.8
+seaborn>=0.13
+sentence-transformers>=2.2.2   # similarity filter for paraphrase augmentation
+deep-translator>=1.11.4        # back-translation; needs internet on the node that runs it
+openai>=1.0.0                  # LLM baselines and LLM-written examples
+anthropic>=0.40
+python-dotenv>=1.0.0
+nbstripout

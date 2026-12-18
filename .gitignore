@@ -17,3 +17,6 @@ __pycache__/
 .RData
 .Ruserdata
 .DS_Store
+
+# Slurm job logs (Pegasus)
+logs/
