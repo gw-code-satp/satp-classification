@@ -4,6 +4,7 @@ One place for: the tasks and their labels, the models, the frozen splits in data
 function that every rerun uses. Settings that differ from the January 2026 (SSRN) runs are marked CHANGED.
 """
 
+import gc
 import hashlib
 import json
 import math
@@ -90,6 +91,8 @@ TRAINING = {
     "learning_rate": 2e-5,   # CHANGED for perpetrator only (its notebook used the 5e-5 default)
     "weight_decay": 0.01,    # CHANGED for perpetrator only (its notebook used 0)
     "batch_size": 16,        # CHANGED for perpetrator only (32)
+    "accumulation": 1,       # if a run runs out of GPU memory it is retried with 2: half-size batches whose
+                             # gradients are added in pairs, so each update still sees 16 incidents
     "max_length": 512,       # CHANGED for perpetrator only (128, which cut 11% of summaries short)
     "threshold": 0.5,        # multi-label: a label is predicted when its probability is above this
 }
@@ -305,8 +308,9 @@ def train_and_predict(task, model_id, train_df, val_df, predict_dfs, seed, work_
     keeper = KeepBest(t["select_on"], s["patience"])
     args = TrainingArguments(
         output_dir=str(work_dir), num_train_epochs=s["epochs"], learning_rate=s["learning_rate"],
-        weight_decay=s["weight_decay"], per_device_train_batch_size=s["batch_size"],
-        per_device_eval_batch_size=s["batch_size"] * 2, eval_strategy="epoch", save_strategy="no",
+        weight_decay=s["weight_decay"], per_device_train_batch_size=s["batch_size"] // s["accumulation"],
+        gradient_accumulation_steps=s["accumulation"],
+        per_device_eval_batch_size=2 * s["batch_size"] // s["accumulation"], eval_strategy="epoch", save_strategy="no",
         logging_strategy="no", report_to="none", disable_tqdm=True, seed=seed, data_seed=seed,
         dataloader_num_workers=2 if torch.cuda.is_available() else 0)
     trainer = Trainer(model=model, args=args, train_dataset=dataset(train_df), eval_dataset=dataset(val_df),
@@ -326,6 +330,13 @@ def train_and_predict(task, model_id, train_df, val_df, predict_dfs, seed, work_
               "validation_history": keeper.history, "train_minutes": round(train_minutes, 2),
               "loaded_version": getattr(model.config, "_commit_hash", None)}
     return probs, record, trainer, tokenizer
+
+
+def free_gpu():
+    """Release GPU memory held by finished runs (several seeds run in one process)."""
+    gc.collect()
+    if torch.cuda.is_available():
+        torch.cuda.empty_cache()
 
 
 # --- provenance ------------------------------------------------------------------------------------------------

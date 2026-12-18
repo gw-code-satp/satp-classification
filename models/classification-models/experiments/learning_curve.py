@@ -41,10 +41,11 @@ import tempfile
 from pathlib import Path
 
 import pandas as pd
+import torch
 from sklearn.model_selection import train_test_split
 from skmultilearn.model_selection import IterativeStratification
 
-from .common import (MODELS, SMOKE_MODEL, TASKS, TEXT, environment, load_split, load_task, numpy_seed,
+from .common import (MODELS, SMOKE_MODEL, TASKS, TEXT, environment, free_gpu, load_split, load_task, numpy_seed,
                      prediction_table, scores, targets, train_and_predict)
 
 SIZES = {"1-32": 1 / 32, "1-16": 1 / 16, "1-8": 1 / 8, "1-4": 1 / 4, "1-2": 1 / 2, "full": 1.0}
@@ -96,8 +97,19 @@ def run(task, model, size, seed, out, keep_weights, weights_dir=None, validation
 
     work_dir = Path(tempfile.mkdtemp(prefix="lc-"))   # the Trainer needs a folder; nothing is saved in it
     try:
-        probs, record, trainer, tokenizer = train_and_predict(task, model_id, part, val, {"test": test}, seed,
-                                                              work_dir, settings)
+        out_of_memory = False
+        try:
+            probs, record, trainer, tokenizer = train_and_predict(task, model_id, part, val, {"test": test}, seed,
+                                                                  work_dir, settings)
+        except torch.OutOfMemoryError:
+            out_of_memory = True   # retried below, once the failed run's memory is released
+        if out_of_memory:
+            free_gpu()
+            print("  out of GPU memory: retrying with half-size batches, gradients added in pairs "
+                  "(each update still sees the same number of incidents)", flush=True)
+            settings = {**(settings or {}), "accumulation": 2}
+            probs, record, trainer, tokenizer = train_and_predict(task, model_id, part, val, {"test": test}, seed,
+                                                                  work_dir, settings)
     finally:
         shutil.rmtree(work_dir, ignore_errors=True)
 
@@ -126,6 +138,8 @@ def run(task, model, size, seed, out, keep_weights, weights_dir=None, validation
     main_metric = "f1_weighted" if TASKS[task]["kind"] == "single" else "micro_f1"
     print(f"best epoch {record['best_epoch']} of {record['epochs_run']}; test {main_metric} "
           f"{headline[main_metric]:.4f}; {record['train_minutes']:.1f} min", flush=True)
+    del trainer, tokenizer, probs
+    free_gpu()
 
 
 def main():
