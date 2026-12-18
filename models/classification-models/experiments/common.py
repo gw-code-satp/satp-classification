@@ -368,7 +368,7 @@ class GpuMeter:
     def kwh_since(self, start):
         if start is None or not self.handle:
             return None
-        return round((self.read() - start) / 3.6e6, 5)
+        return round((self.read() - start) / 3.6e6, 8)   # kWh to 0.01 joule-equivalent precision
 
 
 def free_gpu():
