@@ -13,6 +13,7 @@ This repository was split from [code-satp](https://github.com/gw-code-satp/code-
 | `papers/classification/` | `papers/classification/` |
 | `models/classification-models/` | `models/classification-models/` |
 | `data/` | the three `data/` files the models read (see `data/SOURCE.md`) |
+| `presentations/classification-models/` | `presentations/classification-models/` (the slides on comparing encoders for event coding) |
 
 `models/classification-models/train_production.py` (with `modal_train.py` to run it on Modal) retrains the three classifiers served by the [Maoist Conflict Monitor](https://github.com/gw-code-satp/maoist-conflict-monitor), with the paper's settings and test sets.
 
@@ -22,6 +23,7 @@ This repository was split from [code-satp](https://github.com/gw-code-satp/code-
 papers/classification/          Quarto manuscript, figures and results
 models/classification-models/   encoder notebooks, prompted decoders (decoder-only/), imbalance handling, lexical complexity
 data/                           frozen SATP labels and summaries (see SOURCE.md)
+presentations/                  slides (Quarto revealjs; the rendered HTML opens without R)
 pegasus/                        environment and Slurm job scripts for GW's Pegasus cluster
 ```
 
