@@ -11,6 +11,9 @@
 #   VALIDATION=from-budget sbatch --array=102,104 --time=01:00:00 pegasus/learning_curve.sbatch
 #        # robustness check: ConfliBERT, target type, 1/32 and 1/8, validation taken from each run's own
 #        # subsample (10 runs; results go to $OUT-from-budget, no weights kept)
+#   EPOCHS=20 sbatch --time=04:00:00 pegasus/learning_curve.sbatch
+#        # the main runs: up to 20 epochs, early stopping unchanged; results to $OUT-epochs20 and weights to
+#        # $WEIGHTS-epochs20 (the 5-epoch set stays where it is). Combines with VALIDATION=from-budget.
 #
 # Finished runs are skipped, so resubmitting the same array after a failure or a timeout finishes the rest.
 # Results (small) go to $OUT; weights of the full-data seed-1 run to $WEIGHTS; logs to logs/.
@@ -34,6 +37,10 @@ set -eo pipefail
 OUT="${OUT:-$HOME/satp-results/learning-curves}"
 WEIGHTS="${WEIGHTS:-/CCAS/groups/ejtgrp/satp-classification/weights/learning-curves}"
 ENV_DIR="${ENV_DIR:-$HOME/envs/satp-classification}"
+EPOCH_ARGS=()
+if [ -n "$EPOCHS" ]; then
+    OUT="$OUT-epochs$EPOCHS"; WEIGHTS="$WEIGHTS-epochs$EPOCHS"; EPOCH_ARGS=(--epochs "$EPOCHS")
+fi
 
 module load python3/3.12.9
 source "$ENV_DIR/bin/activate"
@@ -54,5 +61,5 @@ fi
 
 cd models/classification-models
 START=$(date +%s)
-python -m experiments.learning_curve "${ARGS[@]}"
+python -m experiments.learning_curve "${ARGS[@]}" "${EPOCH_ARGS[@]}"
 echo "=== Done in $(( ($(date +%s) - START) / 60 )) min ($(date '+%F %T')) ==="

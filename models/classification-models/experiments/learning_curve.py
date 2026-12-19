@@ -26,6 +26,11 @@ cases out of those n, not from 1,000 extra. With this option each run splits its
 training and validation (stratified, same seed), so the run uses n coded incidents in all. Planned for ConfliBERT
 on target type at 1-32 and 1-8 (points 102 and 104), five seeds: 10 runs, written to a separate --out folder.
 
+Epoch cap (--epochs): the first full set of runs (December 2026) used the 5-epoch cap in common.TRAINING, and most
+runs below full data chose epoch 5, so they were still improving when training stopped. The main runs therefore
+use --epochs 20: every run trains until validation has not improved for two epochs, up to 20 epochs. The
+5-epoch set is kept, in its own folder, as a comparison.
+
 Run from models/classification-models/:
   python -m experiments.learning_curve --list                       # the 144 points
   python -m experiments.learning_curve --point 0 --out RESULTS      # one point, five seeds
@@ -73,7 +78,8 @@ def subsample(task, train, size, seed):
     return stratified_part(task, train, SIZES[size], seed)[0]
 
 
-def run(task, model, size, seed, out, keep_weights, weights_dir=None, validation="fixed", smoke=False, quick=False):
+def run(task, model, size, seed, out, keep_weights, weights_dir=None, validation="fixed", smoke=False, quick=False,
+        epochs=None):
     point = Path(task) / model / size / f"seed-{seed}"
     run_dir = Path(out) / point
     if (run_dir / "run.json").exists():
@@ -91,6 +97,8 @@ def run(task, model, size, seed, out, keep_weights, weights_dir=None, validation
     if smoke or quick:
         part, val, test = part.head(48), val.head(32), test.head(32)
         settings = {"epochs": 2, "max_length": 64, "batch_size": 8}
+    if epochs:
+        settings = {**(settings or {}), "epochs": epochs}
     model_id = SMOKE_MODEL if smoke else MODELS[model]
     print(f"\n=== {task} | {model} ({model_id[0]}) | size {size}: {len(part)} training incidents | seed {seed}",
           flush=True)
@@ -157,6 +165,9 @@ def main():
     ap.add_argument("--validation", choices=["fixed", "from-budget"], default="fixed",
                     help="fixed: the stored validation set (default); from-budget: 10%% of the run's own subsample "
                          "(robustness check; use a separate --out)")
+    ap.add_argument("--epochs", type=int,
+                    help="most epochs to train (default: common.TRAINING, 5); early stopping still applies. "
+                         "The main runs use 20; use a separate --out")
     ap.add_argument("--smoke", action="store_true", help=f"CPU check of the code: {SMOKE_MODEL[0]}, a few rows, 2 epochs")
     ap.add_argument("--quick", action="store_true",
                     help="check that a model loads and trains: the real model, a few rows, 2 epochs")
@@ -175,7 +186,8 @@ def main():
     if not a.out:
         ap.error("--out is required")
     for seed in a.seeds:
-        run(task, model, size, seed, a.out, a.keep_weights, a.weights_dir, a.validation, a.smoke, a.quick)
+        run(task, model, size, seed, a.out, a.keep_weights, a.weights_dir, a.validation, a.smoke, a.quick,
+            a.epochs)
 
 
 if __name__ == "__main__":

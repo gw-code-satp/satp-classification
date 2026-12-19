@@ -45,10 +45,10 @@ The code for the revision's runs is in `models/classification-models/experiments
 
 - `common.py`: the tasks, the eight models (each pinned to an exact version on Hugging Face), the training settings and one training function. Batches are padded to their longest summary, the best epoch is chosen on validation, and training stops after two epochs without improvement. No checkpoints are written.
 - `splits.py`: rebuilds the paper's train, validation and test splits and stores them as row numbers in `data/splits/` (issue #1). Every run reads these files, so no result depends on a random split again.
-- `learning_curve.py`: one learning-curve run (task, model, training size, seed), or one point with all five seeds (issue #4). `--list` shows the 144 points; `--smoke` checks the code on a laptop.
+- `learning_curve.py`: one learning-curve run (task, model, training size, seed), or one point with all five seeds (issue #4). `--list` shows the 144 points; `--smoke` checks the code on a laptop. The main runs use `--epochs 20` (up to 20 epochs, same early stopping); a first set at the 5-epoch default is kept for comparison.
 - `collect.py`: gathers finished runs into one table.
 
-On Pegasus, `sbatch pegasus/learning_curve.sbatch` submits all 144 points as an array; finished runs are skipped, so resubmitting completes a partial run.
+On Pegasus, `sbatch pegasus/learning_curve.sbatch` submits all 144 points as an array; finished runs are skipped, so resubmitting completes a partial run. `EPOCHS=20 sbatch --time=04:00:00 pegasus/learning_curve.sbatch` runs the main 20-epoch set into its own folders.
 
 Notebook outputs should be stripped before committing: `pip install nbstripout` and `nbstripout --install` once in each clone.
 
