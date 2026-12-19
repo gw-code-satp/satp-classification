@@ -18,7 +18,7 @@ import pandas as pd
 import torch
 from sklearn.metrics import (accuracy_score, average_precision_score, classification_report, f1_score,
                              hamming_loss)
-from torch.utils.data import Dataset
+from torch.utils.data import Dataset, WeightedRandomSampler
 from transformers import (AutoModelForSequenceClassification, AutoTokenizer, DataCollatorWithPadding, PrinterCallback,
                           PreTrainedTokenizerFast, Trainer,
                           TrainerCallback, TrainingArguments, set_seed)
@@ -57,6 +57,29 @@ TASKS = {
         "select_on": "micro_f1",
         # The paper's target-type learning curves switched "no target" off whenever another target was predicted
         "exclusive_label": "no_target",
+    },
+    # Rare categories (#6): the nine target types plus the seven civilian subtypes (#5) in one model, the main
+    # specification; trained and scored only by cross-validation (experiments/rare_categories.py)
+    "target-type-16": {
+        "file": "target_type.csv",
+        "kind": "multi",
+        "labels": ["civilians", "maoist", "government_officials", "security", "private_property", "mining_company",
+                   "government_infrastructure", "non_maoist_armed_group", "no_target",
+                   "former_maoist", "high_caste_landowner", "police_informer", "businessman", "aspiring_politician",
+                   "other_elite", "other_civilian"],
+        "select_on": "ap_macro",
+        "exclusive_label": "no_target",
+    },
+    # The comparison specification: the seven subtypes only, trained and scored on incidents coded with a
+    # civilian target (the "rows" rule is applied by experiments/rare_categories.py)
+    "civilian-subtypes": {
+        "file": "target_type.csv",
+        "kind": "multi",
+        "labels": ["former_maoist", "high_caste_landowner", "police_informer", "businessman", "aspiring_politician",
+                   "other_elite", "other_civilian"],
+        "select_on": "ap_macro",
+        "exclusive_label": None,
+        "rows": ("civilians", 1),
     },
 }
 
@@ -284,13 +307,44 @@ def load_tokenizer(repo, revision):
         return PreTrainedTokenizerFast.from_pretrained(repo, revision=revision)
 
 
-def train_and_predict(task, model_id, train_df, val_df, predict_dfs, seed, work_dir, settings=None):
+class StrategyTrainer(Trainer):
+    """Trainer with two optional changes for the imbalance strategies (#6): a loss of its own, loss(logits, labels),
+    in place of the model's binary cross-entropy; and a sampler that draws training incidents with replacement in
+    proportion to sample_weights. With neither it is the ordinary Trainer."""
+
+    def __init__(self, *args, loss=None, sample_weights=None, sampler_seed=0, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.custom_loss, self.sample_weights, self.sampler_seed = loss, sample_weights, sampler_seed
+        if loss is not None:
+            self.model_accepts_loss_kwargs = False   # the loss is a mean over the batch, as the default is
+
+    def compute_loss(self, model, inputs, return_outputs=False, num_items_in_batch=None):
+        if self.custom_loss is None:
+            return super().compute_loss(model, inputs, return_outputs, num_items_in_batch)
+        labels = inputs.pop("labels")
+        outputs = model(**inputs)
+        loss = self.custom_loss(outputs.logits, labels.to(outputs.logits.dtype))
+        return (loss, outputs) if return_outputs else loss
+
+    def _get_train_sampler(self, train_dataset=None):
+        if self.sample_weights is None:
+            return super()._get_train_sampler(train_dataset)
+        weights = torch.as_tensor(self.sample_weights, dtype=torch.double)
+        return WeightedRandomSampler(weights, num_samples=len(weights), replacement=True,
+                                     generator=torch.Generator().manual_seed(self.sampler_seed))
+
+
+def train_and_predict(task, model_id, train_df, val_df, predict_dfs, seed, work_dir, settings=None, loss=None,
+                      sample_weights=None, keep_logits=False):
     """Fine-tune model_id, a (repository, version) pair, on train_df, pick the best epoch on val_df, and return probabilities for val_df
     and for each frame in predict_dfs (a dict such as {"test": test_df}).
 
-    The seed sets the classifier head's starting weights, dropout and the order of training batches."""
+    The seed sets the classifier head's starting weights, dropout and the order of training batches.
+    Optional, for the imbalance strategies (#6): settings["select_on"] replaces the task's epoch-choosing metric;
+    loss and sample_weights go to StrategyTrainer; keep_logits adds the raw scores (before the sigmoid or softmax)
+    to the record as record["logits"], a dict of arrays like probs, which the caller removes before saving JSON."""
     s = {**TRAINING, **(settings or {})}
-    t = TASKS[task]
+    t = {**TASKS[task], **({"select_on": s["select_on"]} if "select_on" in s else {})}
     set_seed(seed)   # Python, NumPy and PyTorch (CPU and GPU)
 
     repo, revision = model_id
@@ -316,9 +370,9 @@ def train_and_predict(task, model_id, train_df, val_df, predict_dfs, seed, work_
         per_device_eval_batch_size=2 * s["batch_size"] // s["accumulation"], eval_strategy="epoch", save_strategy="no",
         logging_strategy="no", report_to="none", disable_tqdm=True, seed=seed, data_seed=seed,
         dataloader_num_workers=2 if torch.cuda.is_available() else 0)
-    trainer = Trainer(model=model, args=args, train_dataset=dataset(train_df), eval_dataset=dataset(val_df),
-                      data_collator=DataCollatorWithPadding(tokenizer), compute_metrics=metrics,
-                      callbacks=[keeper])
+    trainer = StrategyTrainer(model=model, args=args, train_dataset=dataset(train_df), eval_dataset=dataset(val_df),
+                              data_collator=DataCollatorWithPadding(tokenizer), compute_metrics=metrics,
+                              callbacks=[keeper], loss=loss, sample_weights=sample_weights, sampler_seed=seed)
     trainer.remove_callback(PrinterCallback)   # KeepBest prints one line per epoch instead
     meter = GpuMeter()
     if torch.cuda.is_available():
@@ -329,13 +383,16 @@ def train_and_predict(task, model_id, train_df, val_df, predict_dfs, seed, work_
     train_kwh = meter.kwh_since(energy)
     model.load_state_dict(keeper.weights)
 
-    probs, speed = {}, {}
+    probs, logits, speed = {}, {}, {}
     for name, df in {"validation": val_df, **predict_dfs}.items():
         data = dataset(df)   # tokenized before timing, so speed covers the model only
         start, energy = time.time(), meter.joules()
         out = trainer.predict(data)
         seconds = time.time() - start
         probs[name] = probabilities(out.predictions, task)
+        if keep_logits:
+            raw = out.predictions[0] if isinstance(out.predictions, tuple) else out.predictions
+            logits[name] = np.asarray(raw, dtype=np.float32)
         speed[name] = {"incidents": len(df), "seconds": round(seconds, 2),
                        "incidents_per_second": round(len(df) / seconds, 1), "gpu_kwh": meter.kwh_since(energy)}
 
@@ -345,6 +402,8 @@ def train_and_predict(task, model_id, train_df, val_df, predict_dfs, seed, work_
               "peak_gpu_memory_gb": round(torch.cuda.max_memory_allocated() / 1e9, 2)
               if torch.cuda.is_available() else None,
               "loaded_version": getattr(model.config, "_commit_hash", None)}
+    if keep_logits:
+        record["logits"] = logits
     return probs, record, trainer, tokenizer
 
 

@@ -57,7 +57,9 @@ from .common import (MODELS, SMOKE_MODEL, TASKS, TEXT, environment, free_gpu, lo
 
 SIZES = {"1-32": 1 / 32, "1-16": 1 / 16, "1-8": 1 / 8, "1-4": 1 / 4, "1-2": 1 / 2, "full": 1.0}
 SEEDS = [1, 2, 3, 4, 5]
-GRID = [(task, model, size) for task in TASKS for model in MODELS for size in SIZES]
+# The learning-curve tasks, named so that tasks added to common.TASKS later cannot renumber the grid
+CURVE_TASKS = ["perpetrator", "action-type", "target-type"]
+GRID = [(task, model, size) for task in CURVE_TASKS for model in MODELS for size in SIZES]
 
 
 def stratified_part(task, df, fraction, seed):
@@ -156,7 +158,7 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     ap.add_argument("--list", action="store_true", help="print the numbered points and stop")
     ap.add_argument("--point", type=int, help="run point i of the grid (all its seeds unless --seeds is given)")
-    ap.add_argument("--task", choices=list(TASKS))
+    ap.add_argument("--task", choices=CURVE_TASKS)
     ap.add_argument("--model", choices=list(MODELS))
     ap.add_argument("--size", choices=list(SIZES), help="training size as a fraction: 1-32 ... 1-2, full")
     ap.add_argument("--seeds", type=int, nargs="+", default=SEEDS)
