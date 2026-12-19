@@ -21,10 +21,23 @@ Strategies that change training (one run each):
                       labels, so incidents with rare labels are drawn more often (the SSRN setting)
 Strategies that change only the decision (computed afterwards from the saved scores, no extra training):
   per-label cutoffs on the baseline; temperature scaling plus one shared cutoff on the others (#6).
-Back-translation and paraphrase are added later, from cached copies of the rare positives.
+Augmentation strategies (copies made once by experiments.augment, data/augmented/<method>.csv):
+  backtranslation        back-translated copies (NLLB-200 through Hindi, Urdu or Bengali)
+  paraphrase             Flan-T5-large paraphrases
+  backtranslation-focal  back-translation plus focal loss: the SSRN combination (its augmentation trainer also
+                         used focal loss), run only for target-type-16 with ConfliBERT, to test that confound
+Copies come only from the round's training incidents and are added to training only (never validation). The SSRN
+rule for how many: a label with P < 900 training cases gets min(900 - P, 500, P) copies, taken from its training
+cases in random order, those with no other label first (CHANGED: the SSRN code stopped when it ran out of those,
+so a label whose cases mostly carry other labels got fewer copies than the rule says). A copy keeps all its
+original's labels and counts towards each of them; labels are filled rarest first. Each incident has one stored
+copy, so an incident is copied at most once per round. Copies whose similarity to their original is outside 0.85-0.98 are skipped (the SSRN paraphrase
+filter; CHANGED: now applied to back-translation too, since the open translator sometimes changes the meaning,
+e.g. "surrendered" became "committed suicide"), as are copies whose text is already in training.
 
-The grid is numbered so that one Slurm array task runs one round: 4 strategies x 3 tasks x 2 models x 5 rounds =
-120 runs. Strategy is the outermost loop, so strategies added later append new numbers without renumbering.
+The grid is numbered so that one Slurm array task runs one round: 6 strategies x 3 tasks x 2 models x 5 rounds =
+180 runs, then the 5 back-translation-focal runs (180-184). Strategy is the outermost loop, so strategies added
+later append new numbers without renumbering (0-119 are the first four strategies).
 
 Each run writes OUT/<task>/<model>/<strategy>/round-<k>/:
   heldout_predictions.csv      row number, incident number, hand codes, probabilities and raw scores (logits) for
@@ -53,16 +66,23 @@ import pandas as pd
 import torch
 import torch.nn.functional as F
 
+from .augment import sha1
+
 from .common import (DATA, MODELS, SMOKE_MODEL, TASKS, TEXT, environment, free_gpu, scores, targets,
                      train_and_predict)
 from .cv_folds import load_folds
 
-STRATEGIES = ["baseline", "focal", "class-weights", "weighted-sampling"]
+STRATEGIES = ["baseline", "focal", "class-weights", "weighted-sampling", "backtranslation", "paraphrase"]
 CV_TASKS = ["action-type", "target-type-16", "civilian-subtypes"]
 CV_MODELS = ["conflibert", "conflibert2"]
 ROUNDS = [1, 2, 3, 4, 5]
 GRID = [(strategy, task, model, k) for strategy in STRATEGIES for task in CV_TASKS for model in CV_MODELS
         for k in ROUNDS]
+GRID += [("backtranslation-focal", "target-type-16", "conflibert", k) for k in ROUNDS]
+ALL_STRATEGIES = STRATEGIES + ["backtranslation-focal"]
+AUGMENTED = {"backtranslation": "backtranslation", "paraphrase": "paraphrase",
+             "backtranslation-focal": "backtranslation"}   # strategy -> data/augmented/<file>.csv
+COPY_RULE = {"below": 900, "max_new": 500, "max_ratio": 1.0, "similarity": (0.85, 0.98)}
 SETTINGS = {"epochs": 20, "select_on": "ap_macro"}   # min_epochs 5 and patience 2 come from common.TRAINING
 
 
@@ -109,11 +129,54 @@ def sampling_weights(y_train, labels):
     return w, {"weight_min": float(w.min()), "weight_max": float(w.max()), "per_epoch": draws}
 
 
+def add_copies(train, task, method, seed):
+    """The round's training incidents plus augmentation copies of some of them, by the rule in the docstring."""
+    labels = TASKS[task]["labels"]
+    copies = pd.read_csv(DATA / "augmented" / f"{method}.csv").set_index("row")
+    lo, hi = COPY_RULE["similarity"]
+    seen = set(train[TEXT].str.strip())
+    added, report = [], {}
+    # Rarest labels first, so they have first claim on their incidents: each incident has one stored copy, and a
+    # copy already added for another label counts towards every label it carries
+    for label in sorted(labels, key=lambda l: train[l].sum()):
+        positives = train[train[label] == 1]
+        p = len(positives)
+        want = min(COPY_RULE["below"] - p, COPY_RULE["max_new"], int(p * COPY_RULE["max_ratio"])) \
+            if p < COPY_RULE["below"] else 0
+        if want <= 0:
+            continue
+        already = sum(int(c[label]) for c in added)
+        alone = positives[labels].sum(axis=1) == 1
+        order = pd.concat([positives[alone].sample(frac=1, random_state=seed),
+                           positives[~alone].sample(frac=1, random_state=seed)])
+        got, skipped = already, 0
+        for row, original in order.iterrows():
+            if got >= want:
+                break
+            c = copies.loc[row]
+            if c["source_sha1"] != sha1(str(original[TEXT]).strip()):
+                raise SystemExit(f"data/augmented/{method}.csv row {row} was made from a different summary; "
+                                 "remake the copies.")
+            text = str(c["copy"]).strip()
+            if not (lo <= c["similarity"] <= hi) or text in seen:
+                skipped += 1
+                continue
+            new = original.copy()
+            new[TEXT] = text
+            added.append(new)
+            seen.add(text)
+            got += 1
+        report[label] = {"cases": p, "wanted": want, "copies_with_label": got, "from_other_labels": already,
+                         "skipped": skipped}
+    out = pd.concat([train, pd.DataFrame(added)], ignore_index=True) if added else train
+    return out, {"method": method, "rule": COPY_RULE, "copies_added": len(added), "per_label": report}
+
+
 def strategy_args(strategy, y_train, labels):
     """Keyword arguments for common.train_and_predict, and the strategy's parameters for run.json."""
-    if strategy == "baseline":
+    if strategy in ("baseline", "backtranslation", "paraphrase"):
         return {}, {}
-    if strategy == "focal":
+    if strategy in ("focal", "backtranslation-focal"):
         loss, params = focal_loss(y_train)
         return {"loss": loss}, params
     if strategy == "class-weights":
@@ -166,8 +229,14 @@ def run(strategy, task, model, k, out, smoke=False, quick=False, keep_weights=No
     if smoke or quick:
         train, val, heldout = train.head(64), val.head(32), heldout.head(32)
         settings.update({"epochs": 2, "min_epochs": 0, "max_length": 64, "batch_size": 8})
+    n_original = len(train)
+    augmentation = None
+    if strategy in AUGMENTED:   # copies are added before any loss weights are computed, as in the SSRN code
+        train, augmentation = add_copies(train, task, AUGMENTED[strategy], seed=k)
     y_train = targets(train, task)
     extra, params = strategy_args(strategy, y_train, TASKS[task]["labels"])
+    if augmentation:
+        params = {**params, "augmentation": augmentation}
     model_id = SMOKE_MODEL if smoke else MODELS[model]
     seed = k   # one training seed per round, the same for every strategy and model
     print(f"\n=== {task} | {model} ({model_id[0]}) | {strategy} | round {k}: {len(train)} training, "
@@ -200,7 +269,8 @@ def run(strategy, task, model, k, out, smoke=False, quick=False, keep_weights=No
 
     info = {"task": task, "model": model, "model_id": model_id[0], "model_version": model_id[1],
             "strategy": strategy, "strategy_parameters": params, "round": k, "seed": seed,
-            "n_train": len(train), "n_validation": len(val), "n_heldout": len(heldout),
+            "n_train": n_original, "n_train_with_copies": len(train), "n_validation": len(val),
+            "n_heldout": len(heldout),
             "check_run": "smoke" if smoke else "quick" if quick else None, "weights": str(weights) if weights else None,
             **record,
             "validation_scores": scores(targets(val, task), probs["validation"], task),
@@ -218,7 +288,7 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     ap.add_argument("--list", action="store_true", help="print the numbered runs and stop")
     ap.add_argument("--point", type=int, help="run number i of the grid")
-    ap.add_argument("--strategy", choices=STRATEGIES)
+    ap.add_argument("--strategy", choices=ALL_STRATEGIES)
     ap.add_argument("--task", choices=CV_TASKS)
     ap.add_argument("--model", choices=CV_MODELS)
     ap.add_argument("--round", type=int, choices=ROUNDS)

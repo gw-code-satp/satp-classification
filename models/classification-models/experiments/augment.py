@@ -1,0 +1,195 @@
+"""Make and store the augmentation copies for the rare-category runs (issue #6), once, for every incident.
+
+Two methods, each giving one copy of every one of the 9,921 summaries (action_type.csv and target_type.csv hold the
+same summaries in the same order):
+
+  backtranslation   English -> Hindi, Urdu or Bengali (one language per incident, drawn with a fixed seed) ->
+                    English, with NLLB-200 (600M), an open model pinned to one version, sentence by sentence,
+                    beam search (deterministic). The SSRN runs used Google Translate's free web service, which
+                    cannot be rerun; this replaces it (decided 19 Dec).
+  paraphrase        Flan-T5-large with the SSRN prompt and sampling settings (temperature 0.7, top-p 0.9), seeded
+                    per incident. CHANGED: the SSRN runs capped a paraphrase at 64 new tokens, which cut off about
+                    half of them (summaries average about 65 tokens); here a paraphrase may run to 1.5 times the
+                    original's length plus 20 tokens, at most 512.
+
+Each copy is stored with its cosine similarity to the original (all-MiniLM-L6-v2 embeddings, mean-pooled, as the
+SSRN filter used). experiments.rare_categories picks copies in each round from that round's training incidents only,
+and for paraphrases keeps only copies with similarity between 0.85 and 0.98 (the SSRN filter), so no held-out
+incident's text reaches training.
+
+Output: data/augmented/<method>.csv with row, incident_number, source_sha1 (of the original summary, checked when
+the copies are used), language (back-translation only), copy, similarity. Written in chunks; a rerun continues where
+the last one stopped.
+
+Run from models/classification-models/ (a GPU is advisable: about half an hour each on a V100):
+  python -m experiments.augment --method backtranslation
+  python -m experiments.augment --method paraphrase
+  python -m experiments.augment --method backtranslation --limit 20 --out /tmp/aug    # check on a few rows
+"""
+
+import argparse
+import hashlib
+import re
+import time
+from pathlib import Path
+
+import numpy as np
+import pandas as pd
+import torch
+from transformers import AutoModel, AutoModelForSeq2SeqLM, AutoTokenizer
+
+from .common import DATA, TEXT
+
+TRANSLATOR = ("facebook/nllb-200-distilled-600M", "f8d333a098d19b4fd9a8b18f94170487ad3f821d")
+PARAPHRASER = ("google/flan-t5-large", "0613663d0d48ea86ba8cb3d7a44f0f65dc596a2a")
+EMBEDDER = ("sentence-transformers/all-MiniLM-L6-v2", "1110a243fdf4706b3f48f1d95db1a4f5529b4d41")
+LANGUAGES = {"hi": "hin_Deva", "ur": "urd_Arab", "bn": "ben_Beng"}   # NLLB's codes
+ENGLISH = "eng_Latn"
+SEED = 42
+CHUNK = 256
+PROMPT = ("Paraphrase the following incident summary without changing meaning, entities, actors, or event type. "
+          "Use a neutral, report-like tone and do not add or remove facts.\n\nText: {text}\n\nParaphrase:")
+
+DEVICE = "cuda" if torch.cuda.is_available() else "mps" if torch.backends.mps.is_available() else "cpu"
+
+
+def sha1(text):
+    return hashlib.sha1(text.encode("utf-8")).hexdigest()
+
+
+def sentences(text):
+    """Split a summary into sentences for translation (NLLB is trained on sentences). Splits after . ! or ?
+    followed by a space and a capital letter or quote, except after common abbreviations and initials."""
+    parts = re.split(r'(?<!\b[A-Z])(?<!\bNo)(?<!\bDr)(?<!\bMr)(?<!\bSt)(?<!\bvs)(?<=[.!?])\s+(?=["“A-Z])', text.strip())
+    return [p for p in parts if p]
+
+
+# --- models ----------------------------------------------------------------------------------------------------
+
+def load_seq2seq(model_id, **tok_kwargs):
+    repo, revision = model_id
+    tok = AutoTokenizer.from_pretrained(repo, revision=revision, **tok_kwargs)
+    model = AutoModelForSeq2SeqLM.from_pretrained(repo, revision=revision).to(DEVICE).eval()
+    return tok, model
+
+
+class Embedder:
+    """all-MiniLM-L6-v2 as sentence-transformers uses it: mean of the token embeddings, normalised."""
+
+    def __init__(self):
+        repo, revision = EMBEDDER
+        self.tok = AutoTokenizer.from_pretrained(repo, revision=revision)
+        self.model = AutoModel.from_pretrained(repo, revision=revision).to(DEVICE).eval()
+
+    @torch.no_grad()
+    def __call__(self, texts):
+        enc = self.tok(texts, padding=True, truncation=True, max_length=256, return_tensors="pt").to(DEVICE)
+        out = self.model(**enc).last_hidden_state
+        mask = enc["attention_mask"].unsqueeze(-1).float()
+        v = (out * mask).sum(1) / mask.sum(1)
+        return torch.nn.functional.normalize(v, dim=1).cpu().numpy()
+
+    def similarity(self, a, b):
+        return (self(a) * self(b)).sum(axis=1)
+
+
+@torch.no_grad()
+def translate(tok, model, texts, source, target, batch=32):
+    tok.src_lang = source
+    out = []
+    for i in range(0, len(texts), batch):
+        enc = tok(texts[i:i + batch], return_tensors="pt", padding=True, truncation=True, max_length=400).to(DEVICE)
+        gen = model.generate(**enc, forced_bos_token_id=tok.convert_tokens_to_ids(target), num_beams=4,
+                             max_new_tokens=int(enc["input_ids"].shape[1] * 2 + 20))
+        out += tok.batch_decode(gen, skip_special_tokens=True)
+    return out
+
+
+def backtranslate(tok, model, texts, languages):
+    """Each text through its own language and back, sentence by sentence; sentences of all texts that share a
+    language are batched together."""
+    result = [None] * len(texts)
+    for lang in sorted(set(languages)):
+        idx = [i for i, l in enumerate(languages) if l == lang]
+        split = [sentences(texts[i]) for i in idx]
+        flat = [s for parts in split for s in parts]
+        there = translate(tok, model, flat, ENGLISH, LANGUAGES[lang])
+        back = translate(tok, model, there, LANGUAGES[lang], ENGLISH)
+        pos = 0
+        for i, parts in zip(idx, split):
+            result[i] = " ".join(back[pos:pos + len(parts)])
+            pos += len(parts)
+    return result
+
+
+@torch.no_grad()
+def paraphrase(tok, model, texts, rows, batch=16):
+    out = []
+    for i in range(0, len(texts), batch):
+        chunk = texts[i:i + batch]
+        lengths = [len(tok(t, add_special_tokens=False)["input_ids"]) for t in chunk]
+        prompts = [PROMPT.format(text=tok.decode(tok(t, add_special_tokens=False, truncation=True,
+                                                       max_length=480)["input_ids"])) for t in chunk]
+        enc = tok(prompts, return_tensors="pt", padding=True, truncation=True, max_length=512).to(DEVICE)
+        # One seed per batch, derived from its first row, so a rerun of the same chunk gives the same text
+        torch.manual_seed(SEED + int(rows[i]))
+        gen = model.generate(**enc, do_sample=True, temperature=0.7, top_p=0.9,
+                             max_new_tokens=min(512, int(1.5 * max(lengths)) + 20))
+        out += tok.batch_decode(gen, skip_special_tokens=True)
+    return out
+
+
+# --- main ------------------------------------------------------------------------------------------------------
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
+    ap.add_argument("--method", choices=["backtranslation", "paraphrase"], required=True)
+    ap.add_argument("--out", default=str(DATA / "augmented"), help="folder for <method>.csv (default data/augmented)")
+    ap.add_argument("--limit", type=int, help="only the first N incidents (a check)")
+    a = ap.parse_args()
+
+    source = pd.read_csv(DATA / "target_type.csv", usecols=["incident_number", TEXT])
+    if a.limit:
+        source = source.head(a.limit)
+    rng = np.random.default_rng(SEED)
+    languages = rng.choice(sorted(LANGUAGES), size=len(source))   # drawn for all rows, so --limit keeps them
+
+    out = Path(a.out)
+    out.mkdir(parents=True, exist_ok=True)
+    path = out / f"{a.method}.csv"
+    done = set(pd.read_csv(path)["row"]) if path.exists() else set()
+    todo = [i for i in range(len(source)) if i not in done]
+    print(f"{a.method}: {len(done)} done, {len(todo)} to go, on {DEVICE}", flush=True)
+    if not todo:
+        return
+
+    if a.method == "backtranslation":
+        tok, model = load_seq2seq(TRANSLATOR, src_lang=ENGLISH)
+    else:
+        tok, model = load_seq2seq(PARAPHRASER)
+    embed = Embedder()
+
+    start = time.time()
+    for c in range(0, len(todo), CHUNK):
+        rows = todo[c:c + CHUNK]
+        texts = [str(source[TEXT].iloc[i]).strip() for i in rows]
+        if a.method == "backtranslation":
+            copies = backtranslate(tok, model, texts, [languages[i] for i in rows])
+        else:
+            copies = paraphrase(tok, model, texts, rows)
+        table = pd.DataFrame({"row": rows,
+                              "incident_number": source["incident_number"].iloc[rows].astype("Int64").values,
+                              "source_sha1": [sha1(t) for t in texts],
+                              "language": [languages[i] for i in rows] if a.method == "backtranslation" else "",
+                              "copy": copies,
+                              "similarity": embed.similarity(texts, copies).round(4)})
+        table.to_csv(path, mode="a", header=not path.exists(), index=False)
+        n = c + len(rows)
+        rate = n / (time.time() - start)
+        print(f"  {n}/{len(todo)} ({rate:.1f} per second; about {(len(todo) - n) / rate / 60:.0f} min left)",
+              flush=True)
+    print(f"wrote {path}")
+
+
+if __name__ == "__main__":
+    main()
