@@ -28,8 +28,10 @@ on target type at 1-32 and 1-8 (points 102 and 104), five seeds: 10 runs, writte
 
 Epoch cap (--epochs): the first full set of runs (December 2026) used the 5-epoch cap in common.TRAINING, and most
 runs below full data chose epoch 5, so they were still improving when training stopped. The main runs therefore
-use --epochs 20: every run trains until validation has not improved for two epochs, up to 20 epochs. The
-5-epoch set is kept, in its own folder, as a comparison.
+use --epochs 20: every run trains until validation has not improved for two epochs, at least 5 and at most 20
+epochs (common.TRAINING min_epochs; added after the first 20-epoch set, where 15 of the 80 smallest multi-label
+runs stopped at epoch 3 while their micro F1 was still exactly 0). The 5-epoch set is kept, in its own folder,
+as a comparison.
 
 Run from models/classification-models/:
   python -m experiments.learning_curve --list                       # the 144 points

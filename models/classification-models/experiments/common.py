@@ -88,6 +88,9 @@ SMOKE_MODEL = ("prajjwal1/bert-tiny", None)   # a 4M-parameter BERT for checking
 TRAINING = {
     "epochs": 5,             # CHANGED from 2; the learning rate decays linearly to 0 over all 5
     "patience": 2,           # NEW: stop after 2 epochs without a better validation score
+    "min_epochs": 5,         # NEW: never stop before epoch 5. Small multi-label runs can sit at a micro F1 of
+                             # exactly 0 for a few epochs (no label's probability above 0.5 yet) while still
+                             # learning; without this, patience ended 15 of 80 such runs at epoch 3
     "learning_rate": 2e-5,   # CHANGED for perpetrator only (its notebook used the 5e-5 default)
     "weight_decay": 0.01,    # CHANGED for perpetrator only (its notebook used 0)
     "batch_size": 16,        # CHANGED for perpetrator only (32)
@@ -246,11 +249,11 @@ class KeepBest(TrainerCallback):
     """Keep the weights of the best epoch in memory, and stop early.
 
     After each epoch's validation, if the score beats every earlier epoch the weights are copied to CPU memory;
-    after `patience` epochs without a better score, training stops. Nothing is written to disk, so no
+    after `patience` epochs without a better score, training stops, but never before epoch `min_epochs`. Nothing is written to disk, so no
     checkpoints pile up (CHANGED: the paper's runs saved a checkpoint every epoch)."""
 
-    def __init__(self, metric, patience):
-        self.metric, self.patience = f"eval_{metric}", patience
+    def __init__(self, metric, patience, min_epochs=0):
+        self.metric, self.patience, self.min_epochs = f"eval_{metric}", patience, min_epochs
         self.best, self.best_epoch, self.weights, self.waited, self.history = -math.inf, None, None, 0, []
 
     def on_evaluate(self, args, state, control, metrics=None, model=None, **kwargs):
@@ -263,7 +266,7 @@ class KeepBest(TrainerCallback):
             self.weights = {k: v.detach().to("cpu", copy=True) for k, v in model.state_dict().items()}
         else:
             self.waited += 1
-            if self.patience and self.waited >= self.patience:
+            if self.patience and self.waited >= self.patience and epoch >= self.min_epochs:
                 control.should_training_stop = True
         print(f"  epoch {epoch}: validation {self.metric.removeprefix('eval_')} {score:.4f}"
               f"{'  (best so far)' if self.best_epoch == epoch else ''}", flush=True)
@@ -305,7 +308,7 @@ def train_and_predict(task, model_id, train_df, val_df, predict_dfs, seed, work_
         out = scores(y.astype(int) if t["kind"] == "single" else y, probabilities(logits, task), task)
         return {k: v for k, v in out.items() if k != "per_label" and v is not None}
 
-    keeper = KeepBest(t["select_on"], s["patience"])
+    keeper = KeepBest(t["select_on"], s["patience"], s.get("min_epochs", 0))
     args = TrainingArguments(
         output_dir=str(work_dir), num_train_epochs=s["epochs"], learning_rate=s["learning_rate"],
         weight_decay=s["weight_decay"], per_device_train_batch_size=s["batch_size"] // s["accumulation"],
