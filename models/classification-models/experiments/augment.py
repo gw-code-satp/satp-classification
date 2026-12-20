@@ -125,9 +125,10 @@ def backtranslate(tok, model, texts, languages):
 
 
 @torch.no_grad()
-def paraphrase(tok, model, texts, rows, n, batch=8):
+def paraphrase(tok, model, texts, rows, n, batch=4):
     """n sampled paraphrases per text, as a list of n-item lists. A batch that runs out of GPU memory is split in
-    two and retried (down to one text); each batch is seeded from its first row, so a rerun gives the same text."""
+    two and retried (down to one text). Each batch is seeded from its first row, so a rerun with the same batches
+    gives the same text; the batch size (8 for the first 1,536 incidents, then 4) and any split change the draws."""
     out = []
     for i in range(0, len(texts), batch):
         out += _paraphrase_batch(tok, model, texts[i:i + batch], rows[i:i + batch], n)
@@ -135,10 +136,10 @@ def paraphrase(tok, model, texts, rows, n, batch=8):
 
 
 def _paraphrase_batch(tok, model, chunk, rows, n):
+    lengths = [len(tok(t, add_special_tokens=False)["input_ids"]) for t in chunk]
+    prompts = [PROMPT.format(text=tok.decode(tok(t, add_special_tokens=False, truncation=True,
+                                                   max_length=480)["input_ids"])) for t in chunk]
     try:
-        lengths = [len(tok(t, add_special_tokens=False)["input_ids"]) for t in chunk]
-        prompts = [PROMPT.format(text=tok.decode(tok(t, add_special_tokens=False, truncation=True,
-                                                       max_length=480)["input_ids"])) for t in chunk]
         enc = tok(prompts, return_tensors="pt", padding=True, truncation=True, max_length=512).to(DEVICE)
         torch.manual_seed(SEED + int(rows[0]))
         gen = model.generate(**enc, do_sample=True, temperature=0.7, top_p=0.9, num_return_sequences=n,
@@ -148,10 +149,12 @@ def _paraphrase_batch(tok, model, chunk, rows, n):
     except torch.OutOfMemoryError:
         if len(chunk) == 1:
             raise
-        torch.cuda.empty_cache()
-        half = len(chunk) // 2
-        return (_paraphrase_batch(tok, model, chunk[:half], rows[:half], n)
-                + _paraphrase_batch(tok, model, chunk[half:], rows[half:], n))
+    # Retry outside the except block: inside it, the traceback keeps the failed attempt's tensors on the GPU.
+    enc = gen = None
+    torch.cuda.empty_cache()
+    half = len(chunk) // 2
+    return (_paraphrase_batch(tok, model, chunk[:half], rows[:half], n)
+            + _paraphrase_batch(tok, model, chunk[half:], rows[half:], n))
 
 
 # --- main ------------------------------------------------------------------------------------------------------
