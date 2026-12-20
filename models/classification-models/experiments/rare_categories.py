@@ -26,17 +26,20 @@ Augmentation strategies (copies made once by experiments.augment, data/augmented
   paraphrase             Flan-T5-large paraphrases
   backtranslation-focal  back-translation plus focal loss: the SSRN combination (its augmentation trainer also
                          used focal loss), run only for target-type-16 with ConfliBERT, to test that confound
+  backtranslation-filtered  back-translation with the similarity filter, run only for target-type-16 with
+                         ConfliBERT: does the filter help? (In a 20-incident check it rejected 9 back-translations,
+                         2 that changed the event and 7 that were fine but for mangled names.)
 Copies come only from the round's training incidents and are added to training only (never validation). The SSRN
 rule for how many: a label with P < 900 training cases gets min(900 - P, 500, P) copies, taken from its training
 cases in random order, those with no other label first (CHANGED: the SSRN code stopped when it ran out of those,
 so a label whose cases mostly carry other labels got fewer copies than the rule says). A copy keeps all its
-original's labels and counts towards each of them; labels are filled rarest first. Each incident has one stored
-copy, so an incident is copied at most once per round. Copies whose similarity to their original is outside 0.85-0.98 are skipped (the SSRN paraphrase
-filter; CHANGED: now applied to back-translation too, since the open translator sometimes changes the meaning,
-e.g. "surrendered" became "committed suicide"), as are copies whose text is already in training.
+original's labels and counts towards each of them; labels are filled rarest first. An incident is copied at most
+once per round. Paraphrases must have similarity 0.85-0.98 to their original (the SSRN filter); an incident's first
+of five candidates that passes is used. Back-translations are not filtered, as in SSRN (except in the
+backtranslation-filtered check). Copies whose text is already in training are skipped.
 
 The grid is numbered so that one Slurm array task runs one round: 6 strategies x 3 tasks x 2 models x 5 rounds =
-180 runs, then the 5 back-translation-focal runs (180-184). Strategy is the outermost loop, so strategies added
+180 runs, then the 5 back-translation-focal runs (180-184) and the 5 back-translation-filtered runs (185-189). Strategy is the outermost loop, so strategies added
 later append new numbers without renumbering (0-119 are the first four strategies).
 
 Each run writes OUT/<task>/<model>/<strategy>/round-<k>/:
@@ -79,10 +82,13 @@ ROUNDS = [1, 2, 3, 4, 5]
 GRID = [(strategy, task, model, k) for strategy in STRATEGIES for task in CV_TASKS for model in CV_MODELS
         for k in ROUNDS]
 GRID += [("backtranslation-focal", "target-type-16", "conflibert", k) for k in ROUNDS]
-ALL_STRATEGIES = STRATEGIES + ["backtranslation-focal"]
-AUGMENTED = {"backtranslation": "backtranslation", "paraphrase": "paraphrase",
-             "backtranslation-focal": "backtranslation"}   # strategy -> data/augmented/<file>.csv
-COPY_RULE = {"below": 900, "max_new": 500, "max_ratio": 1.0, "similarity": (0.85, 0.98)}
+GRID += [("backtranslation-filtered", "target-type-16", "conflibert", k) for k in ROUNDS]
+ALL_STRATEGIES = STRATEGIES + ["backtranslation-focal", "backtranslation-filtered"]
+# strategy -> (copies in data/augmented/<method>*.csv, similarity filter or None)
+AUGMENTED = {"backtranslation": ("backtranslation", None), "paraphrase": ("paraphrase", (0.85, 0.98)),
+             "backtranslation-focal": ("backtranslation", None),
+             "backtranslation-filtered": ("backtranslation", (0.85, 0.98))}
+COPY_RULE = {"below": 900, "max_new": 500, "max_ratio": 1.0}
 SETTINGS = {"epochs": 20, "select_on": "ap_macro"}   # min_epochs 5 and patience 2 come from common.TRAINING
 
 
@@ -129,12 +135,22 @@ def sampling_weights(y_train, labels):
     return w, {"weight_min": float(w.min()), "weight_max": float(w.max()), "per_epoch": draws}
 
 
-def add_copies(train, task, method, seed):
+def load_copies(method):
+    """All stored copies of a method (one file, or one per shard), sorted by incident row and candidate."""
+    files = sorted((DATA / "augmented").glob(f"{method}*.csv"))
+    if not files:
+        raise SystemExit(f"no copies in data/augmented/ for {method}: run experiments.augment first.")
+    copies = pd.concat([pd.read_csv(f) for f in files], ignore_index=True).sort_values(["row", "candidate"])
+    return {row: g for row, g in copies.groupby("row")}
+
+
+def add_copies(train, task, method, similarity, seed):
     """The round's training incidents plus augmentation copies of some of them, by the rule in the docstring."""
     labels = TASKS[task]["labels"]
-    copies = pd.read_csv(DATA / "augmented" / f"{method}.csv").set_index("row")
-    lo, hi = COPY_RULE["similarity"]
+    copies = load_copies(method)
+    lo, hi = similarity or (-1.0, 2.0)
     seen = set(train[TEXT].str.strip())
+    copied = set()   # incidents already copied this round
     added, report = [], {}
     # Rarest labels first, so they have first claim on their incidents: each incident has one stored copy, and a
     # copy already added for another label counts towards every label it carries
@@ -153,28 +169,33 @@ def add_copies(train, task, method, seed):
         for row, original in order.iterrows():
             if got >= want:
                 break
-            c = copies.loc[row]
-            if c["source_sha1"] != sha1(str(original[TEXT]).strip()):
-                raise SystemExit(f"data/augmented/{method}.csv row {row} was made from a different summary; "
-                                 "remake the copies.")
-            text = str(c["copy"]).strip()
-            if not (lo <= c["similarity"] <= hi) or text in seen:
+            if row in copied:   # copied already for a rarer label; that copy counts in `already`
+                continue
+            cands = copies.get(row)
+            if cands is None or (cands["source_sha1"] != sha1(str(original[TEXT]).strip())).any():
+                raise SystemExit(f"data/augmented/{method}*.csv has no copy of row {row}, or one made from a "
+                                 "different summary; remake the copies.")
+            text = next((str(c["copy"]).strip() for _, c in cands.iterrows()
+                         if lo <= c["similarity"] <= hi and str(c["copy"]).strip() not in seen), None)
+            if text is None:
                 skipped += 1
                 continue
             new = original.copy()
             new[TEXT] = text
             added.append(new)
             seen.add(text)
+            copied.add(row)
             got += 1
         report[label] = {"cases": p, "wanted": want, "copies_with_label": got, "from_other_labels": already,
                          "skipped": skipped}
     out = pd.concat([train, pd.DataFrame(added)], ignore_index=True) if added else train
-    return out, {"method": method, "rule": COPY_RULE, "copies_added": len(added), "per_label": report}
+    return out, {"method": method, "similarity_filter": similarity, "rule": COPY_RULE, "copies_added": len(added),
+                 "per_label": report}
 
 
 def strategy_args(strategy, y_train, labels):
     """Keyword arguments for common.train_and_predict, and the strategy's parameters for run.json."""
-    if strategy in ("baseline", "backtranslation", "paraphrase"):
+    if strategy in ("baseline", "backtranslation", "paraphrase", "backtranslation-filtered"):
         return {}, {}
     if strategy in ("focal", "backtranslation-focal"):
         loss, params = focal_loss(y_train)
@@ -232,7 +253,8 @@ def run(strategy, task, model, k, out, smoke=False, quick=False, keep_weights=No
     n_original = len(train)
     augmentation = None
     if strategy in AUGMENTED:   # copies are added before any loss weights are computed, as in the SSRN code
-        train, augmentation = add_copies(train, task, AUGMENTED[strategy], seed=k)
+        method, similarity = AUGMENTED[strategy]
+        train, augmentation = add_copies(train, task, method, similarity, seed=k)
     y_train = targets(train, task)
     extra, params = strategy_args(strategy, y_train, TASKS[task]["labels"])
     if augmentation:

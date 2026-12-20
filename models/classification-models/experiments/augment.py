@@ -1,29 +1,30 @@
 """Make and store the augmentation copies for the rare-category runs (issue #6), once, for every incident.
 
-Two methods, each giving one copy of every one of the 9,921 summaries (action_type.csv and target_type.csv hold the
-same summaries in the same order):
+Two methods (action_type.csv and target_type.csv hold the same 9,921 summaries in the same order):
 
-  backtranslation   English -> Hindi, Urdu or Bengali (one language per incident, drawn with a fixed seed) ->
-                    English, with NLLB-200 (600M), an open model pinned to one version, sentence by sentence,
-                    beam search (deterministic). The SSRN runs used Google Translate's free web service, which
-                    cannot be rerun; this replaces it (decided 19 Dec).
-  paraphrase        Flan-T5-large with the SSRN prompt and sampling settings (temperature 0.7, top-p 0.9), seeded
-                    per incident. CHANGED: the SSRN runs capped a paraphrase at 64 new tokens, which cut off about
-                    half of them (summaries average about 65 tokens); here a paraphrase may run to 1.5 times the
-                    original's length plus 20 tokens, at most 512.
+  backtranslation   one copy per incident: English -> Hindi, Urdu or Bengali (one language per incident, drawn
+                    with a fixed seed) -> English, with NLLB-200 (600M), an open model pinned to one version,
+                    sentence by sentence, beam search (deterministic). The SSRN runs used Google Translate's free
+                    web service, which cannot be rerun; this replaces it (decided 19 Dec).
+  paraphrase        five candidates per incident (CHANGED from one: in a 20-incident check only about 1 in 5
+                    Flan-T5 paraphrases passed the SSRN similarity filter, 8 of 20 being word-for-word copies),
+                    from Flan-T5-large with the SSRN prompt and sampling settings (temperature 0.7, top-p 0.9),
+                    seeded per batch. CHANGED: the SSRN runs capped a paraphrase at 64 new tokens, which cut off
+                    about half of them (summaries average about 65 tokens); here a paraphrase may run to 1.5 times
+                    the original's length plus 20 tokens, at most 512. Can be split across GPUs with --shard.
 
 Each copy is stored with its cosine similarity to the original (all-MiniLM-L6-v2 embeddings, mean-pooled, as the
-SSRN filter used). experiments.rare_categories picks copies in each round from that round's training incidents only,
-and for paraphrases keeps only copies with similarity between 0.85 and 0.98 (the SSRN filter), so no held-out
-incident's text reaches training.
+SSRN filter used). experiments.rare_categories picks copies in each round from that round's training incidents only
+(so no held-out incident's text reaches training); for paraphrases it takes an incident's first candidate with
+similarity between 0.85 and 0.98 (the SSRN filter).
 
-Output: data/augmented/<method>.csv with row, incident_number, source_sha1 (of the original summary, checked when
-the copies are used), language (back-translation only), copy, similarity. Written in chunks; a rerun continues where
-the last one stopped.
+Output: data/augmented/<method>.csv (or <method>-<shard>.csv) with row, candidate, incident_number, source_sha1 (of
+the original summary, checked when the copies are used), language (back-translation only), copy, similarity.
+Written in chunks; a rerun continues where the last one stopped.
 
 Run from models/classification-models/ (a GPU is advisable: about half an hour each on a V100):
   python -m experiments.augment --method backtranslation
-  python -m experiments.augment --method paraphrase
+  python -m experiments.augment --method paraphrase --shard 0 --shards 3     # and shards 1 and 2, on other GPUs
   python -m experiments.augment --method backtranslation --limit 20 --out /tmp/aug    # check on a few rows
 """
 
@@ -47,6 +48,7 @@ LANGUAGES = {"hi": "hin_Deva", "ur": "urd_Arab", "bn": "ben_Beng"}   # NLLB's co
 ENGLISH = "eng_Latn"
 SEED = 42
 CHUNK = 256
+CANDIDATES = {"backtranslation": 1, "paraphrase": 5}
 PROMPT = ("Paraphrase the following incident summary without changing meaning, entities, actors, or event type. "
           "Use a neutral, report-like tone and do not add or remove facts.\n\nText: {text}\n\nParaphrase:")
 
@@ -123,7 +125,8 @@ def backtranslate(tok, model, texts, languages):
 
 
 @torch.no_grad()
-def paraphrase(tok, model, texts, rows, batch=16):
+def paraphrase(tok, model, texts, rows, n, batch=8):
+    """n sampled paraphrases per text, as a list of n-item lists."""
     out = []
     for i in range(0, len(texts), batch):
         chunk = texts[i:i + batch]
@@ -133,9 +136,10 @@ def paraphrase(tok, model, texts, rows, batch=16):
         enc = tok(prompts, return_tensors="pt", padding=True, truncation=True, max_length=512).to(DEVICE)
         # One seed per batch, derived from its first row, so a rerun of the same chunk gives the same text
         torch.manual_seed(SEED + int(rows[i]))
-        gen = model.generate(**enc, do_sample=True, temperature=0.7, top_p=0.9,
+        gen = model.generate(**enc, do_sample=True, temperature=0.7, top_p=0.9, num_return_sequences=n,
                              max_new_tokens=min(512, int(1.5 * max(lengths)) + 20))
-        out += tok.batch_decode(gen, skip_special_tokens=True)
+        flat = tok.batch_decode(gen, skip_special_tokens=True)
+        out += [flat[j:j + n] for j in range(0, len(flat), n)]
     return out
 
 
@@ -146,7 +150,10 @@ def main():
     ap.add_argument("--method", choices=["backtranslation", "paraphrase"], required=True)
     ap.add_argument("--out", default=str(DATA / "augmented"), help="folder for <method>.csv (default data/augmented)")
     ap.add_argument("--limit", type=int, help="only the first N incidents (a check)")
+    ap.add_argument("--shard", type=int, default=0, help="this job's share of the incidents (with --shards)")
+    ap.add_argument("--shards", type=int, default=1, help="split the incidents into this many shares")
     a = ap.parse_args()
+    n = CANDIDATES[a.method]
 
     source = pd.read_csv(DATA / "target_type.csv", usecols=["incident_number", TEXT])
     if a.limit:
@@ -156,9 +163,9 @@ def main():
 
     out = Path(a.out)
     out.mkdir(parents=True, exist_ok=True)
-    path = out / f"{a.method}.csv"
+    path = out / (f"{a.method}.csv" if a.shards == 1 else f"{a.method}-{a.shard}.csv")
     done = set(pd.read_csv(path)["row"]) if path.exists() else set()
-    todo = [i for i in range(len(source)) if i not in done]
+    todo = [i for i in range(len(source)) if i % a.shards == a.shard and i not in done]
     print(f"{a.method}: {len(done)} done, {len(todo)} to go, on {DEVICE}", flush=True)
     if not todo:
         return
@@ -174,15 +181,17 @@ def main():
         rows = todo[c:c + CHUNK]
         texts = [str(source[TEXT].iloc[i]).strip() for i in rows]
         if a.method == "backtranslation":
-            copies = backtranslate(tok, model, texts, [languages[i] for i in rows])
+            copies = [[c] for c in backtranslate(tok, model, texts, [languages[i] for i in rows])]
         else:
-            copies = paraphrase(tok, model, texts, rows)
-        table = pd.DataFrame({"row": rows,
-                              "incident_number": source["incident_number"].iloc[rows].astype("Int64").values,
-                              "source_sha1": [sha1(t) for t in texts],
-                              "language": [languages[i] for i in rows] if a.method == "backtranslation" else "",
-                              "copy": copies,
-                              "similarity": embed.similarity(texts, copies).round(4)})
+            copies = paraphrase(tok, model, texts, rows, n)
+        long = [(r, j, t, c) for r, t, cs in zip(rows, texts, copies) for j, c in enumerate(cs)]
+        table = pd.DataFrame({"row": [x[0] for x in long], "candidate": [x[1] for x in long],
+                              "incident_number": source["incident_number"].iloc[[x[0] for x in long]]
+                              .astype("Int64").values,
+                              "source_sha1": [sha1(x[2]) for x in long],
+                              "language": [languages[x[0]] for x in long] if a.method == "backtranslation" else "",
+                              "copy": [x[3] for x in long],
+                              "similarity": embed.similarity([x[2] for x in long], [x[3] for x in long]).round(4)})
         table.to_csv(path, mode="a", header=not path.exists(), index=False)
         n = c + len(rows)
         rate = n / (time.time() - start)
