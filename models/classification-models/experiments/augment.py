@@ -125,10 +125,11 @@ def backtranslate(tok, model, texts, languages):
 
 
 @torch.no_grad()
-def paraphrase(tok, model, texts, rows, n, batch=4):
+def paraphrase(tok, model, texts, rows, n, batch=8):
     """n sampled paraphrases per text, as a list of n-item lists. A batch that runs out of GPU memory is split in
-    two and retried (down to one text). Each batch is seeded from its first row, so a rerun with the same batches
-    gives the same text; the batch size (8 for the first 1,536 incidents, then 4) and any split change the draws."""
+    two and retried (down to one text). Each batch is seeded from its first row, so a rerun with the same shards
+    makes the same batches and the same draws (on the same hardware and library versions). A split changes the
+    draws for that batch, so it is logged; it should not happen at batch 8 on a 16 GB GPU."""
     out = []
     for i in range(0, len(texts), batch):
         out += _paraphrase_batch(tok, model, texts[i:i + batch], rows[i:i + batch], n)
@@ -149,6 +150,7 @@ def _paraphrase_batch(tok, model, chunk, rows, n):
     except torch.OutOfMemoryError:
         if len(chunk) == 1:
             raise
+        print(f"  out of memory on rows {rows[0]}-{rows[-1]}; splitting the batch", flush=True)
     # Retry outside the except block: inside it, the traceback keeps the failed attempt's tensors on the GPU.
     enc = gen = None
     torch.cuda.empty_cache()
@@ -207,9 +209,9 @@ def main():
                               "copy": [x[3] for x in long],
                               "similarity": embed.similarity([x[2] for x in long], [x[3] for x in long]).round(4)})
         table.to_csv(path, mode="a", header=not path.exists(), index=False)
-        n = c + len(rows)
-        rate = n / (time.time() - start)
-        print(f"  {n}/{len(todo)} ({rate:.1f} per second; about {(len(todo) - n) / rate / 60:.0f} min left)",
+        finished = c + len(rows)   # not n, which is the number of candidates
+        rate = finished / (time.time() - start)
+        print(f"  {finished}/{len(todo)} ({rate:.1f} per second; about {(len(todo) - finished) / rate / 60:.0f} min left)",
               flush=True)
     print(f"wrote {path}")
 
