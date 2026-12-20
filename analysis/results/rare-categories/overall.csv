@@ -11,6 +11,9 @@ action-type,conflibert,class-weights,temp-shared,5,9921,0.9373729158194388,0.919
 action-type,conflibert,focal,cutoff-0.5,5,9921,0.9380743108270075,0.9167290667319197,True
 action-type,conflibert,focal,per-label,5,9921,0.940844843554947,0.9227670613841189,True
 action-type,conflibert,focal,temp-shared,5,9921,0.9406318525136035,0.9227929927487641,True
+action-type,conflibert,paraphrase,cutoff-0.5,5,9921,0.9404898898569785,0.9213803209655614,True
+action-type,conflibert,paraphrase,per-label,5,9921,0.937231368096667,0.9155859079115128,True
+action-type,conflibert,paraphrase,temp-shared,5,9921,0.9395633544174659,0.9201691764486648,True
 action-type,conflibert,weighted-sampling,cutoff-0.5,5,9921,0.9402358261993216,0.9223673901585068,True
 action-type,conflibert,weighted-sampling,per-label,5,9921,0.9387919571261635,0.9194789459006565,True
 action-type,conflibert,weighted-sampling,temp-shared,5,9921,0.9405663817202123,0.9226168757253557,True
@@ -26,6 +29,9 @@ action-type,conflibert2,class-weights,temp-shared,5,9921,0.9399490476768166,0.92
 action-type,conflibert2,focal,cutoff-0.5,5,9921,0.932240173619484,0.9132483016793392,True
 action-type,conflibert2,focal,per-label,5,9921,0.9385447594257128,0.9198638623922377,True
 action-type,conflibert2,focal,temp-shared,5,9921,0.9340623734305387,0.9153632901488297,True
+action-type,conflibert2,paraphrase,cutoff-0.5,5,9921,0.9402819448440262,0.9210787389440677,True
+action-type,conflibert2,paraphrase,per-label,5,9921,0.9375025347771424,0.918539275030259,True
+action-type,conflibert2,paraphrase,temp-shared,5,9921,0.9405867367902047,0.9219743525042096,True
 action-type,conflibert2,weighted-sampling,cutoff-0.5,5,9921,0.9376580987352101,0.9190500905512122,True
 action-type,conflibert2,weighted-sampling,per-label,5,9921,0.9375633899955373,0.9184939162803076,True
 action-type,conflibert2,weighted-sampling,temp-shared,5,9921,0.9359052618727872,0.9181035704824007,True
@@ -41,6 +47,9 @@ civilian-subtypes,conflibert,class-weights,temp-shared,5,1588,0.7883817427385892
 civilian-subtypes,conflibert,focal,cutoff-0.5,5,1588,0.8154145077720207,0.617364775394658,True
 civilian-subtypes,conflibert,focal,per-label,5,1588,0.7861008259755056,0.6197058325903261,True
 civilian-subtypes,conflibert,focal,temp-shared,5,1588,0.8119575699132112,0.625751070746046,True
+civilian-subtypes,conflibert,paraphrase,cutoff-0.5,5,1588,0.8049872122762148,0.5800218570477071,True
+civilian-subtypes,conflibert,paraphrase,per-label,5,1588,0.7058516196447231,0.5801132914183417,True
+civilian-subtypes,conflibert,paraphrase,temp-shared,5,1588,0.8024691358024691,0.5890696706668397,True
 civilian-subtypes,conflibert,weighted-sampling,cutoff-0.5,5,1588,0.8103994927076728,0.6025578092780225,True
 civilian-subtypes,conflibert,weighted-sampling,per-label,5,1588,0.7100653594771242,0.5948487600115069,True
 civilian-subtypes,conflibert,weighted-sampling,temp-shared,5,1588,0.8040012503907471,0.6093027321480544,True
@@ -56,6 +65,9 @@ civilian-subtypes,conflibert2,class-weights,temp-shared,5,1588,0.769562538508934
 civilian-subtypes,conflibert2,focal,cutoff-0.5,5,1588,0.7859007832898173,0.5054441346745511,True
 civilian-subtypes,conflibert2,focal,per-label,5,1588,0.7580174927113703,0.5522310004654353,True
 civilian-subtypes,conflibert2,focal,temp-shared,5,1588,0.7896701929060361,0.5309142709908042,True
+civilian-subtypes,conflibert2,paraphrase,cutoff-0.5,5,1588,0.8084022915340547,0.5366852223115657,True
+civilian-subtypes,conflibert2,paraphrase,per-label,5,1588,0.68428927680798,0.5792085949590902,True
+civilian-subtypes,conflibert2,paraphrase,temp-shared,5,1588,0.809206541490006,0.5863418948078343,True
 civilian-subtypes,conflibert2,weighted-sampling,cutoff-0.5,5,1588,0.7760805979850504,0.5058877546969183,True
 civilian-subtypes,conflibert2,weighted-sampling,per-label,5,1588,0.5426449929761188,0.5117738077700145,True
 civilian-subtypes,conflibert2,weighted-sampling,temp-shared,5,1588,0.7848335388409371,0.5132037871109246,True
@@ -77,6 +89,9 @@ target-type-16,conflibert,class-weights,temp-shared,5,9921,0.85521392549211,0.70
 target-type-16,conflibert,focal,cutoff-0.5,5,9921,0.8615483199166967,0.6900018017401287,True
 target-type-16,conflibert,focal,per-label,5,9921,0.842627505457432,0.6770264653269935,True
 target-type-16,conflibert,focal,temp-shared,5,9921,0.8611561318206374,0.6822994194229399,True
+target-type-16,conflibert,paraphrase,cutoff-0.5,5,9921,0.8616733590100795,0.6827652554905455,True
+target-type-16,conflibert,paraphrase,per-label,5,9921,0.8413234831813895,0.6794698803596151,True
+target-type-16,conflibert,paraphrase,temp-shared,5,9921,0.8604727242986833,0.6798946470445878,True
 target-type-16,conflibert,weighted-sampling,cutoff-0.5,5,9921,0.8418457492706578,0.6971330410078473,True
 target-type-16,conflibert,weighted-sampling,per-label,5,9921,0.8479716106137591,0.693133107945003,True
 target-type-16,conflibert,weighted-sampling,temp-shared,5,9921,0.8423311870562985,0.6959077205220753,True
@@ -92,6 +107,9 @@ target-type-16,conflibert2,class-weights,temp-shared,5,9921,0.8471841081302478,0
 target-type-16,conflibert2,focal,cutoff-0.5,5,9921,0.8447184545828196,0.6625132391070789,True
 target-type-16,conflibert2,focal,per-label,5,9921,0.8297940284208846,0.6510502609170417,True
 target-type-16,conflibert2,focal,temp-shared,5,9921,0.8439395790073694,0.6654749634533976,True
+target-type-16,conflibert2,paraphrase,cutoff-0.5,5,9921,0.8569163363238056,0.6649746760106531,True
+target-type-16,conflibert2,paraphrase,per-label,5,9921,0.5749178859361004,0.6230315348613498,True
+target-type-16,conflibert2,paraphrase,temp-shared,5,9921,0.8570720013226419,0.668359724367745,True
 target-type-16,conflibert2,weighted-sampling,cutoff-0.5,5,9921,0.8272626460803548,0.6271560728734713,True
 target-type-16,conflibert2,weighted-sampling,per-label,5,9921,0.4944933624148423,0.5926612678930971,True
 target-type-16,conflibert2,weighted-sampling,temp-shared,5,9921,0.8311334763240389,0.6352998989230187,True
