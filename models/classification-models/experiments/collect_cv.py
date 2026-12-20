@@ -7,6 +7,7 @@ incidents only), stacks the five rounds' held-out incidents and writes:
   OUT/summary/per_label.csv   one row per task, model, strategy, decision rule, label and scoring set
   OUT/summary/overall.csv     micro and macro F1 per task, model, strategy and decision rule
   OUT/summary/cutoffs.csv     the fitted temperature and cutoffs per round (for the appendix)
+  OUT/summary/scores-<task>.csv.gz  every run's held-out scores (row, truth, probability per label), for figures
 
 Decision rules (the strategies' own rules in #6, applied to every strategy so they can also be compared):
   cutoff-0.5    a label is predicted when its probability is above 0.5
@@ -139,6 +140,7 @@ def label_rows(task, y, p, d, rounds, labels, scored_on):
 def collect(out, partial=False):
     out = Path(out)
     per_label, overall, cutoffs, missing = [], [], [], []
+    scores = {}   # task -> held-out scores of every run, for figures (summary/scores-<task>.csv.gz)
     for strat_dir in sorted(out.glob("*/*/*")):
         if strat_dir.parts[-3] == "summary" or not strat_dir.is_dir():
             continue
@@ -156,6 +158,9 @@ def collect(out, partial=False):
             k = int(r.name.split("-")[1])
             val = pd.read_csv(r / "validation_predictions.csv")
             held = pd.read_csv(r / "heldout_predictions.csv")
+            keep = ["row", "incident_number"] + [f"{x}_{l}" for x in ("true", "prob") for l in labels]
+            scores.setdefault(task, []).append(
+                held[keep].round(4).assign(model=model, strategy=strategy, round=k))
             decided, fitted = decide_round(task, val, held)
             cutoffs.append({"task": task, "model": model, "strategy": strategy, "round": k, **fitted})
             for name, (p, d) in decided.items():
@@ -184,6 +189,10 @@ def collect(out, partial=False):
     per_label.to_csv(summary / "per_label.csv", index=False)
     overall.to_csv(summary / "overall.csv", index=False)
     pd.DataFrame(cutoffs).to_csv(summary / "cutoffs.csv", index=False)
+    for task, parts in scores.items():   # raw scores: every cutoff (precision-recall curves) from one file
+        d = pd.concat(parts, ignore_index=True)
+        d = d[["model", "strategy", "round"] + [c for c in d.columns if c not in ("model", "strategy", "round")]]
+        d.to_csv(summary / f"scores-{task}.csv.gz", index=False)
     return per_label, overall, missing
 
 

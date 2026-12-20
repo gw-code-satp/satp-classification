@@ -1,7 +1,7 @@
 # Private notes and local PDFs are symlinks (no trailing slash, so the patterns match the symlinks)
 /notes
 /literature
-/papers/*/notes
+/paper/notes
 
 # Environment and secrets
 .env
@@ -20,3 +20,8 @@ __pycache__/
 
 # Slurm job logs (Pegasus)
 logs/
+
+# Rendered drafts of the figure sandbox (render analysis/figures.qmd locally)
+/analysis/figures.html
+/analysis/figures_files/
+/paper/satp-classification_files/

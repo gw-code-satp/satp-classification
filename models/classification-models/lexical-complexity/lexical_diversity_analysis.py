@@ -31,7 +31,7 @@ import matplotlib.ticker as ticker
 
 HERE = Path(__file__).parent
 DATA_CSV = HERE / "../../../data/action_type.csv"
-SUMMARY_CSV = HERE / "../../../papers/classification/results/actiontype_test1_summary.csv"
+SUMMARY_CSV = HERE / "../../../analysis/results/actiontype_test1_summary.csv"
 
 LABELS = ["armed_assault", "arrest", "bombing", "infrastructure",
           "surrender", "seizure", "abduction"]

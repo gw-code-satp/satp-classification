@@ -10,7 +10,8 @@ This repository was split from [code-satp](https://github.com/gw-code-satp/code-
 
 | Here | From `code-satp` |
 |---|---|
-| `papers/classification/` | `papers/classification/` |
+| `paper/` | `papers/classification/` (manuscript; moved 20 Dec 2026) |
+| `analysis/` | `papers/classification/data-viz/` → `analysis/R/`, `papers/classification/results/` → `analysis/results/` |
 | `models/classification-models/` | `models/classification-models/` |
 | `data/` | the three `data/` files the models read (see `data/SOURCE.md`) |
 | `presentations/classification-models/` | `presentations/classification-models/` (the slides on comparing encoders for event coding) |
@@ -20,7 +21,8 @@ This repository was split from [code-satp](https://github.com/gw-code-satp/code-
 ## Layout
 
 ```
-papers/classification/          Quarto manuscript, figures and results
+paper/                          Quarto manuscript
+analysis/                       figure and table scripts (R/), results they read (results/), figures.qmd sandbox
 models/classification-models/   encoder notebooks, prompted decoders (decoder-only/), imbalance handling, lexical complexity
 data/                           frozen SATP labels and summaries (see SOURCE.md)
 presentations/                  slides (Quarto revealjs; the rendered HTML opens without R)

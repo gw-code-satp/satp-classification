@@ -26,9 +26,9 @@ FILES = [
     "data/perpetrator.csv",
     "data/action_type.csv",
     "data/target_type.csv",
-    "papers/classification/results/perpetrator_predictions.csv",
-    "papers/classification/results/actiontype_test1_predictions.csv",
-    "papers/classification/results/targettype_test1_predictions.csv",
+    "analysis/results/perpetrator_predictions.csv",
+    "analysis/results/actiontype_test1_predictions.csv",
+    "analysis/results/targettype_test1_predictions.csv",
 ]
 TASKS = ["perpetrator", "action-type", "target-type"]
 EPOCHS = [2, 5]

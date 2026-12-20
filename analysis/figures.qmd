@@ -1,0 +1,72 @@
+---
+title: "Figures for the classification paper: drafts"
+format:
+  html:
+    embed-resources: true
+    code-fold: true
+    toc: true
+execute:
+  warning: false
+  message: false
+---
+
+A sandbox for the paper's figures. Each figure is a function in `R/`; this notebook draws candidate versions side by
+side, and the paper (`../paper/satp-classification.qmd`) calls the same function once a version is chosen, so the
+two cannot drift apart.
+
+```{r}
+#| label: setup
+source("R/pr_curves.R")
+rare <- read_rare_results("results/rare-categories", task = "target-type-16")
+done <- rare$scores |> distinct(model, strategy) |> count(model, name = "strategies")
+```
+
+# Rare categories (#6)
+
+Results so far: `r paste(done$model, done$strategy, "strategies", collapse = "; ")` (counting the baseline and the
+two checks). Paraphrase appears as a column once its runs are in.
+
+## Precision–recall: strategy against baseline
+
+Target types, 16-label model, ConfliBERT, five rounds pooled. Blue is the strategy, grey the baseline; the points
+are the three decision rules.
+
+```{r}
+#| label: fig-pr-main
+#| fig-width: 9.5
+#| fig-height: 8.5
+pr_curve_grid(rare, labels = c("mining_company", "non_maoist_armed_group", "businessman", "former_maoist"))
+```
+
+## Variant: the rarest subtypes (appendix candidate)
+
+Aspiring politician (24 cases) and high-caste landowner (25).
+
+```{r}
+#| label: fig-pr-rarest
+#| fig-width: 9.5
+#| fig-height: 4.6
+pr_curve_grid(rare, labels = c("high_caste_landowner", "aspiring_politician"))
+```
+
+## Variant: ConfliBERT-2 (appendix candidate)
+
+```{r}
+#| label: fig-pr-conflibert2
+#| fig-width: 9.5
+#| fig-height: 8.5
+pr_curve_grid(rare, labels = c("mining_company", "non_maoist_armed_group", "businessman", "former_maoist"),
+              model = "conflibert2")
+```
+
+## The two checks: focal-loss confound and similarity filter
+
+ConfliBERT only.
+
+```{r}
+#| label: fig-pr-checks
+#| fig-width: 7.5
+#| fig-height: 8.5
+pr_curve_grid(rare, labels = c("mining_company", "non_maoist_armed_group", "businessman", "former_maoist"),
+              strategies = c("backtranslation", "backtranslation-focal", "backtranslation-filtered"))
+```

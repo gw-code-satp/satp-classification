@@ -81,35 +81,35 @@ library(patchwork)
 here::i_am("satp-classification.qmd")
 
 # Load custom functions
-source("data-viz/model_performance_plots.R")
-source("data-viz/heatmap_plots.R")
-source("data-viz/support_plots.R")
-source("data-viz/scatter_plots.R")
-source("data-viz/bootstrap_multiclass_macro_f1_plot.R")
-source("data-viz/bootstrap_multiclass_weighted_f1_plot.R")
-source("data-viz/bootstrap_multilabel_f1_plot.R")
-source("data-viz/imbalance_strategy_heatmap.R")
-source("data-viz/rare_labels_pr_plots.R")
+source("../analysis/R/model_performance_plots.R")
+source("../analysis/R/heatmap_plots.R")
+source("../analysis/R/support_plots.R")
+source("../analysis/R/scatter_plots.R")
+source("../analysis/R/bootstrap_multiclass_macro_f1_plot.R")
+source("../analysis/R/bootstrap_multiclass_weighted_f1_plot.R")
+source("../analysis/R/bootstrap_multilabel_f1_plot.R")
+source("../analysis/R/imbalance_strategy_heatmap.R")
+source("../analysis/R/rare_labels_pr_plots.R")
 
 # Load and mildly wrangle summary data
-perpetrator_summary <- read_csv("results/perpetrator_summary.csv") |>
+perpetrator_summary <- read_csv("../analysis/results/perpetrator_summary.csv") |>
   clean_names()
-action_type_summary <- read_csv("results/actiontype_test1_summary.csv") |>
+action_type_summary <- read_csv("../analysis/results/actiontype_test1_summary.csv") |>
   clean_names() 
-target_type_summary <- read_csv("results/targettype_test1_summary.csv") |>
+target_type_summary <- read_csv("../analysis/results/targettype_test1_summary.csv") |>
   clean_names()
 
 # Load predictions
-perpetrator_pred <- read_csv("results/perpetrator_predictions.csv")
-action_type_pred <- read_csv("results/actiontype_test1_predictions.csv") 
-target_type_pred <- read_csv("results/targettype_test1_predictions.csv")
+perpetrator_pred <- read_csv("../analysis/results/perpetrator_predictions.csv")
+action_type_pred <- read_csv("../analysis/results/actiontype_test1_predictions.csv") 
+target_type_pred <- read_csv("../analysis/results/targettype_test1_predictions.csv")
 
 # Load data for imbalance handling strategies
-imbalance_f1 <- read_csv("results/target-type_strategy_f1_long.csv")
-target_predictions <- read_csv("results/target-type_strategy_predictions.csv")
+imbalance_f1 <- read_csv("../analysis/results/target-type_strategy_f1_long.csv")
+target_predictions <- read_csv("../analysis/results/target-type_strategy_predictions.csv")
 
 # Load LLM baseline results
-llm_summary <- read_csv("results/comparison_summary.csv")
+llm_summary <- read_csv("../analysis/results/comparison_summary.csv")
 ```
 
 # Introduction
@@ -373,7 +373,7 @@ library(patchwork)
 
 # Build LLM extra row from metrics JSON
 action_llm_metrics <- jsonlite::fromJSON(
-  "results/actiontype_gpt41mini_fewshot_metrics.json"
+  "../analysis/results/actiontype_gpt41mini_fewshot_metrics.json"
 )
 action_llm_row <- tibble(
   model_label = "GPT-4.1 mini",
@@ -501,7 +501,7 @@ short_labels = c("Maoist", "No Target", "Security", "Civilians", "Infrastructure
 
 # Build LLM extra row from metrics JSON
 target_llm_metrics <- jsonlite::fromJSON(
-  "results/targettype_gpt41mini_fewshot_metrics.json"
+  "../analysis/results/targettype_gpt41mini_fewshot_metrics.json"
 )
 target_llm_row <- tibble(
   model_label = "GPT-4.1 mini",

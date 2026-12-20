@@ -86,7 +86,7 @@ HOW = {
     "action-type": "create_fixed_splits(test_size=0.1, val_size=0.111, random_state=42), iterative "
                    "stratification seeded inside the function.",
     "target-type": "Test set pinned to the paper's 982 incidents (original_idx in "
-                   "papers/classification/results/targettype_test1_predictions.csv); validation drawn from the "
+                   "analysis/results/targettype_test1_predictions.csv); validation drawn from the "
                    "rest by iterative stratification (11.1%, NumPy seed 42), as create_fixed_splits() draws it.",
 }
 

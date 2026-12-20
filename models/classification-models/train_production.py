@@ -2,7 +2,7 @@
 
 The paper's fine-tuned weights were never saved (checkpoints went to Colab's local disk), so this script
 rebuilds the three models the app serves, with the settings and test sets of the classification paper
-(papers/classification), so that the paper's test scores describe the served models:
+(paper/), so that the paper's test scores describe the served models:
 
   perpetrator   single-label. Split as in perpetrator.ipynb (deterministic: 80/10/10, stratified, seed 42).
                 2 epochs, batch 32, max length 128, best checkpoint on validation weighted F1.
@@ -25,7 +25,7 @@ Run from models/classification-models/ (on Colab, after cloning the repository):
   python train_production.py --task perpetrator --out /tmp/smoke --smoke    # tiny model, few rows, CPU check
 
 --epochs (default 2, as in the paper) and --patience (early stopping on the validation metric each task already
-uses to pick its checkpoint) try longer training, as planned in papers/classification/notes/rerun-recommendations.md:
+uses to pick its checkpoint) try longer training, as planned in paper/notes/rerun-recommendations.md:
   python train_production.py --task target-type --out ... --epochs 5 --patience 2
 Outputs go to OUT/<task>-<epochs>ep/, so runs with different epochs sit side by side; choose between them by
 validation score (inference_config.json, "validation"), not by test score.
@@ -63,7 +63,7 @@ ACTION_LABELS = ["armed_assault", "arrest", "bombing", "infrastructure", "surren
 TARGET_LABELS = ["civilians", "maoist", "government_officials", "security", "private_property", "mining_company",
                  "government_infrastructure", "non_maoist_armed_group", "no_target"]
 
-# The paper's test scores for these exact configurations (results CSVs in papers/classification/results)
+# The paper's test scores for these exact configurations (results CSVs in analysis/results)
 PAPER = {
     "perpetrator": {"accuracy": 0.9516, "f1_macro": 0.9066, "f1_weighted": 0.9513},
     "action-type": {"micro_f1": 0.9416},

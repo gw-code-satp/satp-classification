@@ -58,35 +58,35 @@ library(patchwork)
 here::i_am("presentation.qmd")
 
 # Path to paper directory
-paper_dir <- normalizePath(file.path(here(), "..", "..", "papers", "classification"))
+analysis_dir <- normalizePath(file.path(here(), "..", "..", "analysis"))
 
 # Load custom functions
-source(file.path(paper_dir, "data-viz/model_performance_plots.R"))
-source(file.path(paper_dir, "data-viz/heatmap_plots.R"))
-source(file.path(paper_dir, "data-viz/support_plots.R"))
-source(file.path(paper_dir, "data-viz/scatter_plots.R"))
-source(file.path(paper_dir, "data-viz/bootstrap_multiclass_macro_f1_plot.R"))
-source(file.path(paper_dir, "data-viz/bootstrap_multiclass_weighted_f1_plot.R"))
-source(file.path(paper_dir, "data-viz/bootstrap_multilabel_f1_plot.R"))
-source(file.path(paper_dir, "data-viz/imbalance_strategy_heatmap.R"))
-source(file.path(paper_dir, "data-viz/rare_labels_pr_plots.R"))
+source(file.path(analysis_dir, "R/model_performance_plots.R"))
+source(file.path(analysis_dir, "R/heatmap_plots.R"))
+source(file.path(analysis_dir, "R/support_plots.R"))
+source(file.path(analysis_dir, "R/scatter_plots.R"))
+source(file.path(analysis_dir, "R/bootstrap_multiclass_macro_f1_plot.R"))
+source(file.path(analysis_dir, "R/bootstrap_multiclass_weighted_f1_plot.R"))
+source(file.path(analysis_dir, "R/bootstrap_multilabel_f1_plot.R"))
+source(file.path(analysis_dir, "R/imbalance_strategy_heatmap.R"))
+source(file.path(analysis_dir, "R/rare_labels_pr_plots.R"))
 
 # Load and mildly wrangle summary data
-perpetrator_summary <- read_csv(file.path(paper_dir, "results/perpetrator_summary.csv")) |>
+perpetrator_summary <- read_csv(file.path(analysis_dir, "results/perpetrator_summary.csv")) |>
   clean_names()
-action_type_summary <- read_csv(file.path(paper_dir, "results/actiontype_test1_summary.csv")) |>
+action_type_summary <- read_csv(file.path(analysis_dir, "results/actiontype_test1_summary.csv")) |>
   clean_names()
-target_type_summary <- read_csv(file.path(paper_dir, "results/targettype_test1_summary.csv")) |>
+target_type_summary <- read_csv(file.path(analysis_dir, "results/targettype_test1_summary.csv")) |>
   clean_names()
 
 # Load predictions
-perpetrator_pred <- read_csv(file.path(paper_dir, "results/perpetrator_predictions.csv"))
-action_type_pred <- read_csv(file.path(paper_dir, "results/actiontype_test1_predictions.csv"))
-target_type_pred <- read_csv(file.path(paper_dir, "results/targettype_test1_predictions.csv"))
+perpetrator_pred <- read_csv(file.path(analysis_dir, "results/perpetrator_predictions.csv"))
+action_type_pred <- read_csv(file.path(analysis_dir, "results/actiontype_test1_predictions.csv"))
+target_type_pred <- read_csv(file.path(analysis_dir, "results/targettype_test1_predictions.csv"))
 
 # Load data for imbalance handling strategies
-imbalance_f1 <- read_csv(file.path(paper_dir, "results/target-type_strategy_f1_long.csv"))
-target_predictions <- read_csv(file.path(paper_dir, "results/target-type_strategy_predictions.csv"))
+imbalance_f1 <- read_csv(file.path(analysis_dir, "results/target-type_strategy_f1_long.csv"))
+target_predictions <- read_csv(file.path(analysis_dir, "results/target-type_strategy_predictions.csv"))
 ```
 
 ## Overview
