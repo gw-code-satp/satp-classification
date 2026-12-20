@@ -31,6 +31,7 @@ module load python3/3.12.9
 source "$ENV_DIR/bin/activate"
 export HF_HOME="${HF_HOME:-$HOME/.cache/huggingface}"
 export PYTHONUNBUFFERED=1
+export PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True   # less fragmented GPU memory
 
 echo "=== $(date '+%F %T') on $(hostname), job ${SLURM_ARRAY_JOB_ID}_${SLURM_ARRAY_TASK_ID}: $METHOD ==="
 nvidia-smi --query-gpu=name,memory.total --format=csv,noheader

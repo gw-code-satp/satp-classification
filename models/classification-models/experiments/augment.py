@@ -126,21 +126,32 @@ def backtranslate(tok, model, texts, languages):
 
 @torch.no_grad()
 def paraphrase(tok, model, texts, rows, n, batch=8):
-    """n sampled paraphrases per text, as a list of n-item lists."""
+    """n sampled paraphrases per text, as a list of n-item lists. A batch that runs out of GPU memory is split in
+    two and retried (down to one text); each batch is seeded from its first row, so a rerun gives the same text."""
     out = []
     for i in range(0, len(texts), batch):
-        chunk = texts[i:i + batch]
+        out += _paraphrase_batch(tok, model, texts[i:i + batch], rows[i:i + batch], n)
+    return out
+
+
+def _paraphrase_batch(tok, model, chunk, rows, n):
+    try:
         lengths = [len(tok(t, add_special_tokens=False)["input_ids"]) for t in chunk]
         prompts = [PROMPT.format(text=tok.decode(tok(t, add_special_tokens=False, truncation=True,
                                                        max_length=480)["input_ids"])) for t in chunk]
         enc = tok(prompts, return_tensors="pt", padding=True, truncation=True, max_length=512).to(DEVICE)
-        # One seed per batch, derived from its first row, so a rerun of the same chunk gives the same text
-        torch.manual_seed(SEED + int(rows[i]))
+        torch.manual_seed(SEED + int(rows[0]))
         gen = model.generate(**enc, do_sample=True, temperature=0.7, top_p=0.9, num_return_sequences=n,
                              max_new_tokens=min(512, int(1.5 * max(lengths)) + 20))
         flat = tok.batch_decode(gen, skip_special_tokens=True)
-        out += [flat[j:j + n] for j in range(0, len(flat), n)]
-    return out
+        return [flat[j:j + n] for j in range(0, len(flat), n)]
+    except torch.OutOfMemoryError:
+        if len(chunk) == 1:
+            raise
+        torch.cuda.empty_cache()
+        half = len(chunk) // 2
+        return (_paraphrase_batch(tok, model, chunk[:half], rows[:half], n)
+                + _paraphrase_batch(tok, model, chunk[half:], rows[half:], n))
 
 
 # --- main ------------------------------------------------------------------------------------------------------
