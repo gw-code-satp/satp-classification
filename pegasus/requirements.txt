@@ -5,6 +5,7 @@ transformers>=4.48,<5      # 4.48 for ModernBERT and ConfliBERT-2; <5 as in the 
 accelerate>=0.30
 datasets>=2.19
 sentencepiece>=0.1.99
+protobuf>=4.25              # with sentencepiece, for the DeBERTa-v3 tokenizer
 scikit-learn>=1.4
 scikit-multilearn==0.2.0
 pandas>=2.0
