@@ -1,4 +1,4 @@
-"""Learning curves (issue #4): 8 models x 3 tasks x 6 training sizes x 5 seeds = 720 runs.
+"""Learning curves (issue #4): 9 models x 3 tasks x 6 training sizes x 5 seeds = 810 runs.
 
 The test and validation sets stay fixed (data/splits/, the paper's); only the training data shrinks. Run k
 (k = 1..5) uses seed k twice: to draw its training subsample and to train (head weights, dropout, batch order).
@@ -9,7 +9,8 @@ multi-label tasks. One subsample per (task, size, seed) is shared by all eight m
 the same incidents.
 
 The grid is numbered so that one Slurm array task runs one point on a curve (one task, model and size, all five
-seeds): 3 tasks x 8 models x 6 sizes = 144 points. See pegasus/learning_curve.sbatch.
+seeds): 3 tasks x 8 models x 6 sizes = 144 points, then DeBERTa-v3 (added later) as points 144-161.
+See pegasus/learning_curve.sbatch.
 
 Each run writes OUT/<task>/<model>/<size>/seed-<k>/:
   test_predictions.csv          row number, hand codes and probabilities for each test incident (no text)
@@ -59,7 +60,11 @@ SIZES = {"1-32": 1 / 32, "1-16": 1 / 16, "1-8": 1 / 8, "1-4": 1 / 4, "1-2": 1 / 
 SEEDS = [1, 2, 3, 4, 5]
 # The learning-curve tasks, named so that tasks added to common.TASKS later cannot renumber the grid
 CURVE_TASKS = ["perpetrator", "action-type", "target-type"]
-GRID = [(task, model, size) for task in CURVE_TASKS for model in MODELS for size in SIZES]
+# The first eight models, named so that models added later cannot renumber points 0-143
+CURVE_MODELS = ["bert", "conflibert", "conflibert-cont", "modernbert", "conflibert2", "roberta", "distilbert", "xlnet"]
+GRID = [(task, model, size) for task in CURVE_TASKS for model in CURVE_MODELS for size in SIZES]
+# DeBERTa-v3 (added December 2026): points 144-161
+GRID += [(task, "deberta", size) for task in CURVE_TASKS for size in SIZES]
 
 
 def stratified_part(task, df, fraction, seed):

@@ -1,6 +1,6 @@
 #!/bin/bash
 # Learning curves (#4) as a Slurm array: one array task = one point on a curve (one task, model and training
-# size), all five seeds in turn. 144 points: list them with
+# size), all five seeds in turn. 162 points (144 for the first eight models, 144-161 DeBERTa-v3): list them with
 #   python -m experiments.learning_curve --list        (from models/classification-models)
 #
 # Run from the repo root (~/satp-classification):
@@ -12,6 +12,8 @@
 #        # robustness check: ConfliBERT, target type, 1/32 and 1/8, validation taken from each run's own
 #        # subsample (10 runs; results go to $OUT-from-budget, no weights kept)
 #   EPOCHS=20 sbatch --time=04:00:00 pegasus/learning_curve.sbatch
+#   EPOCHS=20 sbatch --array=144-161%16 --time=08:00:00 pegasus/learning_curve.sbatch
+#        # DeBERTa-v3, added December 2026 (points 144-161; slower than the others, hence the longer limit)
 #        # the main runs: up to 20 epochs, early stopping unchanged; results to $OUT-epochs20 and weights to
 #        # $WEIGHTS-epochs20 (the 5-epoch set stays where it is). Combines with VALIDATION=from-budget.
 #

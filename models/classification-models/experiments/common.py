@@ -103,6 +103,9 @@ MODELS = {
     # The main branch has only an old-format weights file that current PyTorch refuses to open; Hugging Face's
     # conversion bot posted the same weights in safetensors format as pull request 1, which we load.
     "xlnet": ("xlnet/xlnet-base-cased", "364e6ee6c9d8bd3b6f63a852cfd4fdc1d22d3674"),
+    # Added December 2026 at a reviewer-style suggestion: disentangled attention and ELECTRA-style pretraining make
+    # it the usual strongest base-size encoder for fine-tuned classification. Base size, like the others
+    "deberta": ("microsoft/deberta-v3-base", "8ccc9b6f36199bec6961081d44eb72fb3f7353f3"),
 }
 SMOKE_MODEL = ("prajjwal1/bert-tiny", None)   # a 4M-parameter BERT for checking the code on a laptop
 
