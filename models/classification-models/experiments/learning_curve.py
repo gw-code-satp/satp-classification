@@ -88,7 +88,7 @@ def subsample(task, train, size, seed):
 
 
 def run(task, model, size, seed, out, keep_weights, weights_dir=None, validation="fixed", smoke=False, quick=False,
-        epochs=None):
+        epochs=None, learning_rate=None):
     point = Path(task) / model / size / f"seed-{seed}"
     run_dir = Path(out) / point
     if (run_dir / "run.json").exists():
@@ -108,6 +108,8 @@ def run(task, model, size, seed, out, keep_weights, weights_dir=None, validation
         settings = {"epochs": 2, "max_length": 64, "batch_size": 8}
     if epochs:
         settings = {**(settings or {}), "epochs": epochs}
+    if learning_rate:   # the learning-rate search (experiments.lr_search); default common.TRAINING
+        settings = {**(settings or {}), "learning_rate": learning_rate}
     model_id = SMOKE_MODEL if smoke else MODELS[model]
     print(f"\n=== {task} | {model} ({model_id[0]}) | size {size}: {len(part)} training incidents | seed {seed}",
           flush=True)
