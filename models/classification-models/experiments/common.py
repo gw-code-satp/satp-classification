@@ -337,15 +337,32 @@ class StrategyTrainer(Trainer):
                                      generator=torch.Generator().manual_seed(self.sampler_seed))
 
 
+class EpochPredict(TrainerCallback):
+    """Predict some frames at the end of every epoch and keep the probabilities: record["per_epoch"][name] is an
+    array of epochs x incidents x labels (classes). Used by the budget runs (#11) to read off a fixed number of
+    epochs, or the epoch chosen by cross-validation, from one training run. Training is unaffected: the Trainer
+    puts the model back in training mode at its next step."""
+
+    def __init__(self, datasets, task):
+        self.datasets, self.task, self.trainer, self.probs = datasets, task, None, {n: [] for n in datasets}
+
+    def on_epoch_end(self, args, state, control, **kwargs):
+        for name, data in self.datasets.items():
+            self.probs[name].append(probabilities(self.trainer.predict(data).predictions, self.task))
+
+
 def train_and_predict(task, model_id, train_df, val_df, predict_dfs, seed, work_dir, settings=None, loss=None,
-                      sample_weights=None, keep_logits=False):
+                      sample_weights=None, keep_logits=False, epoch_predict=None):
     """Fine-tune model_id, a (repository, version) pair, on train_df, pick the best epoch on val_df, and return probabilities for val_df
     and for each frame in predict_dfs (a dict such as {"test": test_df}).
 
     The seed sets the classifier head's starting weights, dropout and the order of training batches.
     Optional, for the imbalance strategies (#6): settings["select_on"] replaces the task's epoch-choosing metric;
     loss and sample_weights go to StrategyTrainer; keep_logits adds the raw scores (before the sigmoid or softmax)
-    to the record as record["logits"], a dict of arrays like probs, which the caller removes before saving JSON."""
+    to the record as record["logits"], a dict of arrays like probs, which the caller removes before saving JSON.
+    For the budget runs (#11): val_df may be None (no validation: train for settings["epochs"] and keep the last
+    epoch's weights); epoch_predict, a dict of frames, adds record["per_epoch"] (see EpochPredict), which the
+    caller also removes before saving JSON."""
     s = {**TRAINING, **(settings or {})}
     t = {**TASKS[task], **({"select_on": s["select_on"]} if "select_on" in s else {})}
     set_seed(seed)   # Python, NumPy and PyTorch (CPU and GPU)
@@ -365,17 +382,22 @@ def train_and_predict(task, model_id, train_df, val_df, predict_dfs, seed, work_
         out = scores(y.astype(int) if t["kind"] == "single" else y, probabilities(logits, task), task)
         return {k: v for k, v in out.items() if k != "per_label" and v is not None}
 
-    keeper = KeepBest(t["select_on"], s["patience"], s.get("min_epochs", 0))
+    keeper = KeepBest(t["select_on"], s["patience"], s.get("min_epochs", 0)) if val_df is not None else None
+    per_epoch = EpochPredict({n: dataset(df) for n, df in epoch_predict.items()}, task) if epoch_predict else None
     args = TrainingArguments(
         output_dir=str(work_dir), num_train_epochs=s["epochs"], learning_rate=s["learning_rate"],
         weight_decay=s["weight_decay"], per_device_train_batch_size=s["batch_size"] // s["accumulation"],
         gradient_accumulation_steps=s["accumulation"],
-        per_device_eval_batch_size=2 * s["batch_size"] // s["accumulation"], eval_strategy="epoch", save_strategy="no",
+        per_device_eval_batch_size=2 * s["batch_size"] // s["accumulation"], eval_strategy="epoch" if keeper else "no", save_strategy="no",
         logging_strategy="no", report_to="none", disable_tqdm=True, seed=seed, data_seed=seed,
         dataloader_num_workers=2 if torch.cuda.is_available() else 0)
-    trainer = StrategyTrainer(model=model, args=args, train_dataset=dataset(train_df), eval_dataset=dataset(val_df),
+    trainer = StrategyTrainer(model=model, args=args, train_dataset=dataset(train_df),
+                              eval_dataset=dataset(val_df) if keeper else None,
                               data_collator=DataCollatorWithPadding(tokenizer), compute_metrics=metrics,
-                              callbacks=[keeper], loss=loss, sample_weights=sample_weights, sampler_seed=seed)
+                              callbacks=[c for c in (keeper, per_epoch) if c], loss=loss,
+                              sample_weights=sample_weights, sampler_seed=seed)
+    if per_epoch:
+        per_epoch.trainer = trainer
     trainer.remove_callback(PrinterCallback)   # KeepBest prints one line per epoch instead
     meter = GpuMeter()
     if torch.cuda.is_available():
@@ -384,10 +406,11 @@ def train_and_predict(task, model_id, train_df, val_df, predict_dfs, seed, work_
     trainer.train()
     train_minutes = (time.time() - start) / 60
     train_kwh = meter.kwh_since(energy)
-    model.load_state_dict(keeper.weights)
+    if keeper:
+        model.load_state_dict(keeper.weights)
 
     probs, logits, speed = {}, {}, {}
-    for name, df in {"validation": val_df, **predict_dfs}.items():
+    for name, df in (({"validation": val_df} if keeper else {}) | predict_dfs).items():
         data = dataset(df)   # tokenized before timing, so speed covers the model only
         start, energy = time.time(), meter.joules()
         out = trainer.predict(data)
@@ -399,14 +422,17 @@ def train_and_predict(task, model_id, train_df, val_df, predict_dfs, seed, work_
         speed[name] = {"incidents": len(df), "seconds": round(seconds, 2),
                        "incidents_per_second": round(len(df) / seconds, 1), "gpu_kwh": meter.kwh_since(energy)}
 
-    record = {"settings": s, "best_epoch": keeper.best_epoch, "epochs_run": len(keeper.history),
-              "validation_history": keeper.history, "train_minutes": round(train_minutes, 2),
+    record = {"settings": s, "best_epoch": keeper.best_epoch if keeper else None,
+              "epochs_run": len(keeper.history) if keeper else int(round(trainer.state.epoch)),
+              "validation_history": keeper.history if keeper else [], "train_minutes": round(train_minutes, 2),
               "train_gpu_kwh": train_kwh, "prediction": speed,
               "peak_gpu_memory_gb": round(torch.cuda.max_memory_allocated() / 1e9, 2)
               if torch.cuda.is_available() else None,
               "loaded_version": getattr(model.config, "_commit_hash", None)}
     if keep_logits:
         record["logits"] = logits
+    if per_epoch:
+        record["per_epoch"] = {n: np.stack(v) for n, v in per_epoch.probs.items()}
     return probs, record, trainer, tokenizer
 
 
