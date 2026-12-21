@@ -37,6 +37,7 @@ Run from models/classification-models/:
   python -m experiments.budget --list
   python -m experiments.budget --point 0 --out RESULTS
   python -m experiments.budget --point 0 --out /tmp/b --smoke
+  python -m experiments.budget --collect RESULTS    # RESULTS/summary/runs.csv and cv5_test_by_epoch.csv
 """
 
 import argparse
@@ -187,6 +188,32 @@ def run(task, model, budget, seed, out, smoke=False, quick=False, ways=WAYS):
         free_gpu()
 
 
+def collect(out):
+    """One row per run (task, model, budget, seed, way) and, for cv5, the final model's test scores at every epoch."""
+    import pandas as pd
+    runs, epochs = [], []
+    for f in sorted(Path(out).glob("*/*/*/seed-*/*/run.json")):
+        r = json.loads(f.read_text())
+        if r.get("check_run"):
+            continue
+        row = {k: r.get(k) for k in ("task", "model", "budget", "fraction", "seed", "way", "n_coded", "n_train",
+                                     "n_validation", "n_test", "chosen_epoch", "epochs_run", "train_minutes")}
+        row["estimate_metric"], row["own_estimate"] = r["own_estimate"]["metric"], r["own_estimate"]["value"]
+        s = r["test_scores"]
+        row.update({k: v for k, v in s.items() if k != "per_label"})
+        for label, m in s["per_label"].items():
+            row[f"f1_{label}"], row[f"ap_{label}"] = m["f1-score"], m["average_precision"]
+        row["code_commit"] = r["environment"]["code_commit"]
+        runs.append(row)
+        for e, sc in enumerate(r.get("test_scores_by_epoch") or [], start=1):
+            epochs.append({k: r[k] for k in ("task", "model", "budget", "seed", "way")} | {"epoch": e} | sc)
+    summary = Path(out) / "summary"
+    summary.mkdir(exist_ok=True)
+    pd.DataFrame(runs).to_csv(summary / "runs.csv", index=False)
+    pd.DataFrame(epochs).to_csv(summary / "cv5_test_by_epoch.csv", index=False)
+    print(f"{len(runs)} of {len(GRID) * len(WAYS)} runs found; wrote {summary}/runs.csv and cv5_test_by_epoch.csv")
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     ap.add_argument("--list", action="store_true", help="print the numbered points and stop")
@@ -199,7 +226,12 @@ def main():
     ap.add_argument("--out", help="results folder")
     ap.add_argument("--smoke", action="store_true", help=f"CPU check: {SMOKE_MODEL[0]}, a few rows, 2 epochs")
     ap.add_argument("--quick", action="store_true", help="the real model on a few rows, 2 epochs")
+    ap.add_argument("--collect", metavar="OUT", help="gather finished runs in OUT into OUT/summary/ and stop")
     a = ap.parse_args()
+
+    if a.collect:
+        collect(a.collect)
+        return
 
     if a.list:
         for i, (task, model, budget, seed) in enumerate(GRID):

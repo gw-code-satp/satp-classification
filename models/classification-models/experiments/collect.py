@@ -1,5 +1,5 @@
 """Gather finished runs into one table: one row per run, with its settings, best epoch, timing, the headline test
-scores and each label's F1 and average precision.
+scores (validation scores prefixed val_) and each label's test F1 and average precision.
 
 Run from models/classification-models/:
   python -m experiments.collect RESULTS                  # writes RESULTS/runs.csv and prints a progress count
@@ -22,6 +22,7 @@ def rows(results):
             continue
         row = {k: r[k] for k in ("task", "model", "size", "fraction", "seed", "n_train", "best_epoch", "epochs_run",
                                  "train_minutes")}
+        row["learning_rate"] = r["settings"].get("learning_rate")
         row["gpu"] = r["environment"]["gpu"]
         row["train_gpu_kwh"] = r.get("train_gpu_kwh")
         row["peak_gpu_memory_gb"] = r.get("peak_gpu_memory_gb")
@@ -29,6 +30,7 @@ def rows(results):
         row["test_incidents_per_second"] = test_speed.get("incidents_per_second")
         row["test_gpu_kwh"] = test_speed.get("gpu_kwh")
         row["code_commit"] = r["environment"]["code_commit"]
+        row.update({f"val_{k}": v for k, v in r["validation_scores"].items() if k != "per_label"})
         s = r["test_scores"]
         row.update({k: v for k, v in s.items() if k != "per_label"})
         for label, m in s["per_label"].items():
